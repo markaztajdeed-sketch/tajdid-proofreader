@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>التدقيق اللغوي</title>
+<link rel="icon" href="../shared/logo.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="../shared/site.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../shared/auth.js"></script>
+</head>
+<body>
+<!-- مؤقت (الخطوة 1): صفحة التدقيق نفسها تُنقل إلى هنا في الخطوة 2 -->
+<section class="view center"><div class="card narrow" id="box" hidden>
+  <h1>التدقيق اللغوي</h1>
+  <p class="muted" id="hi"></p>
+  <p class="muted">صفحة رفع الملف وتنزيله تُبنى في الخطوة التالية.</p>
+  <button class="btn ghost wide" id="out">تسجيل الخروج</button>
+</div></section>
+<script>
+Tajdid.requireTool('proofreader').then(({ profile }) => {
+  document.getElementById('hi').textContent = 'أهلاً ' + (profile.name || profile.email) + '.';
+  document.getElementById('box').hidden = false;
+  document.getElementById('out').onclick = async () => { await Tajdid.sb.auth.signOut(); location.replace('../'); };
+});
+</script>
+</body>
+</html>

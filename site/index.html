@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>أدوات مركز تجديد</title>
+<link rel="icon" href="shared/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="shared/site.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="shared/auth.js"></script>
+</head>
+<body>
+<header class="bar" id="bar" hidden>
+  <a class="brand" href="./"><img src="shared/logo.png" alt=""><span>أدوات مركز تجديد</span></a>
+  <div class="who"><span id="whoName"></span>
+    <button class="btn ghost" id="btnPw">تغيير كلمة السر</button>
+    <button class="btn ghost" id="btnOut">تسجيل الخروج</button>
+  </div>
+</header>
+
+<main>
+  <!-- جارٍ التحميل -->
+  <section class="view center" id="vLoading"><p class="muted">جارٍ التحميل…</p></section>
+
+  <!-- الدخول -->
+  <section class="view center" id="vLogin" hidden>
+    <form class="card narrow" id="fLogin">
+      <img class="logo" src="shared/logo.png" alt="">
+      <h1>أدوات مركز تجديد</h1>
+      <label>الإيميل<input type="email" id="lEmail" required autocomplete="username"></label>
+      <label>كلمة السر<input type="password" id="lPw" required autocomplete="current-password"></label>
+      <p class="err" id="lErr" hidden></p>
+      <button class="btn primary wide" type="submit">دخول</button>
+      <p class="muted small">نسيت كلمة السر؟ اطلب من المسؤول رابط دخول جديد.</p>
+    </form>
+  </section>
+
+  <!-- إعداد أول مسؤول (يُفتح بالعنوان #setup، ويعمل مرة واحدة فقط) -->
+  <section class="view center" id="vSetup" hidden>
+    <form class="card narrow" id="fSetup">
+      <h1>إعداد أول مسؤول</h1>
+      <p class="muted small">هذه الصفحة تعمل مرة واحدة فقط، لإنشاء حساب المسؤول الأول. رمز الإعداد هو رمز الدخول المحفوظ في أسرار Supabase.</p>
+      <label>الاسم<input id="sName" required></label>
+      <label>الإيميل<input type="email" id="sEmail" required></label>
+      <label>رمز الإعداد<input type="password" id="sCode" required></label>
+      <p class="err" id="sErr" hidden></p>
+      <button class="btn primary wide" type="submit">متابعة</button>
+    </form>
+  </section>
+
+  <!-- تعيين كلمة السر: بعد فتح رابط الدعوة أو رابط الدخول الجديد، أو من زر «تغيير كلمة السر» -->
+  <section class="view center" id="vSetPw" hidden>
+    <form class="card narrow" id="fSetPw">
+      <h1 id="pwTitle">أهلاً بك</h1>
+      <p class="muted small" id="pwHint">اختر كلمة سر لحسابك.</p>
+      <label id="pwNameRow">الاسم<input id="pName"></label>
+      <label>كلمة السر الجديدة<input type="password" id="pPw1" required minlength="8" autocomplete="new-password"></label>
+      <label>أعد كتابتها<input type="password" id="pPw2" required minlength="8" autocomplete="new-password"></label>
+      <p class="err" id="pErr" hidden></p>
+      <button class="btn primary wide" type="submit">حفظ</button>
+      <button class="btn ghost wide" type="button" id="pCancel" hidden>رجوع</button>
+    </form>
+  </section>
+
+  <!-- رسالة (رابط منتهٍ، حساب معطّل…) -->
+  <section class="view center" id="vMsg" hidden>
+    <div class="card narrow"><h1 id="mTitle"></h1><p class="muted" id="mText"></p>
+      <button class="btn primary wide" id="mBtn">صفحة الدخول</button></div>
+  </section>
+
+  <!-- أدوات المركز -->
+  <section class="view page" id="vHome" hidden>
+    <h1>أدوات المركز</h1>
+    <div class="tools" id="tools"></div>
+  </section>
+
+  <!-- إدارة المستخدمين (للمسؤول) -->
+  <section class="view page" id="vUsers" hidden>
+    <div class="head"><h1>المستخدمون</h1><a class="btn ghost" href="./">رجوع إلى الأدوات</a></div>
+    <form class="card row" id="fInvite">
+      <label>الإيميل<input type="email" id="iEmail" required></label>
+      <label>الاسم (اختياري)<input id="iName"></label>
+      <fieldset class="toolsPick" id="iTools"><legend>الأدوات</legend></fieldset>
+      <button class="btn primary" type="submit">إضافة وإنشاء رابط</button>
+    </form>
+    <p class="err" id="uErr" hidden></p>
+    <div class="card linkbox" id="linkBox" hidden>
+      <b id="linkFor"></b>
+      <p class="muted small">أرسل هذا الرابط بنفسك (واتساب مثلاً). يُستعمل مرة واحدة، وصالح لمدة محدودة، فإن انتهى أنشئ رابطاً جديداً من الجدول.</p>
+      <div class="copy"><input id="linkUrl" readonly><button class="btn primary" type="button" id="linkCopy">نسخ</button></div>
+    </div>
+    <table class="users">
+      <thead><tr><th>الاسم</th><th>الإيميل</th><th>الدور</th><th>الأدوات</th><th>الحالة</th><th>آخر دخول</th><th></th></tr></thead>
+      <tbody id="uRows"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+(function () {
+  const T = window.Tajdid, sb = T.sb, $ = (id) => document.getElementById(id);
+  const views = ['vLoading', 'vLogin', 'vSetup', 'vSetPw', 'vMsg', 'vHome', 'vUsers'];
+  let me = null;
+
+  function show(v) { views.forEach((x) => { $(x).hidden = x !== v; }); $('bar').hidden = !['vHome', 'vUsers'].includes(v); }
+  function err(el, m) { $(el).textContent = m || ''; $(el).hidden = !m; }
+  function msg(title, text) { $('mTitle').textContent = title; $('mText').textContent = text; show('vMsg'); }
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // ما يظهر للمستخدم: أدواته، وللمسؤول بطاقة المستخدمين أيضاً
+  function entries(p) {
+    const e = (p.tools || []).filter((t) => T.TOOLS[t]).map((t) => ({ ...T.TOOLS[t], href: T.TOOLS[t].href }));
+    if (p.role === 'admin') e.push({ name: 'المستخدمون', desc: 'أضف المدققين وأنشئ روابط الدخول وحدّد أدوات كل حساب.', href: '#users' });
+    return e;
+  }
+
+  // بعد الدخول: أداة واحدة ← إليها مباشرة، أكثر من أداة ← صفحة أدوات المركز
+  async function route() {
+    const c = await T.current();
+    if (!c) { show('vLogin'); return; }
+    if (!c.profile) { await sb.auth.signOut(); msg('لا يمكن الدخول', 'هذا الحساب غير مفعّل. تواصل مع المسؤول.'); return; }
+    me = c.profile;
+    $('whoName').textContent = me.name || me.email;
+    const e = entries(me);
+    if (location.hash === '#users' && me.role === 'admin') { openUsers(); return; }
+    if (e.length === 1 && !e[0].href.startsWith('#')) { location.replace(e[0].href); return; }
+    $('tools').innerHTML = e.map((x) => `<a class="tool card" href="${esc(x.href)}"><b>${esc(x.name)}</b><span class="muted">${esc(x.desc)}</span></a>`).join('');
+    show('vHome');
+  }
+
+  // روابط الدعوة والدخول الجديد: #t=<رمز>&k=invite|magiclink
+  async function fromLink() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    const token = h.get('t'), kind = h.get('k');
+    if (!token || !['invite', 'magiclink'].includes(kind)) return false;
+    history.replaceState(null, '', location.pathname);
+    await sb.auth.signOut();
+    const { error } = await sb.auth.verifyOtp({ token_hash: token, type: kind });
+    if (error) { msg('الرابط غير صالح', 'انتهت صلاحية الرابط أو استُعمل من قبل. اطلب من المسؤول رابطاً جديداً.'); return true; }
+    await openSetPw(kind === 'invite');
+    return true;
+  }
+
+  async function openSetPw(first) {
+    const c = await T.current();
+    if (!c || !c.profile) { await sb.auth.signOut(); msg('لا يمكن الدخول', 'هذا الحساب غير مفعّل. تواصل مع المسؤول.'); return; }
+    me = c.profile;
+    $('pwTitle').textContent = first ? 'أهلاً بك' : 'كلمة سر جديدة';
+    $('pwHint').textContent = first ? 'اكتب اسمك واختر كلمة سر لحسابك.' : 'اختر كلمة سر جديدة لحسابك (' + me.email + ').';
+    $('pwNameRow').hidden = !first; $('pName').value = me.name || '';
+    $('pCancel').hidden = first; $('pPw1').value = $('pPw2').value = ''; err('pErr');
+    show('vSetPw');
+  }
+
+  $('fSetPw').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); err('pErr');
+    const a = $('pPw1').value, b = $('pPw2').value;
+    if (a.length < 8) return err('pErr', 'كلمة السر 8 أحرف على الأقل.');
+    if (a !== b) return err('pErr', 'كلمتا السر غير متطابقتين.');
+    const { error } = await sb.auth.updateUser({ password: a });
+    if (error) return err('pErr', /different|same/i.test(error.message) ? 'اختر كلمة سر مختلفة عن السابقة.' : error.message);
+    if (!$('pwNameRow').hidden && $('pName').value.trim()) await sb.from('profiles').update({ name: $('pName').value.trim() }).eq('id', me.id);
+    route();
+  });
+  $('pCancel').onclick = () => route();
+
+  $('fLogin').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); err('lErr');
+    const { error } = await sb.auth.signInWithPassword({ email: $('lEmail').value.trim(), password: $('lPw').value });
+    if (error) return err('lErr', /banned/i.test(error.message) ? 'هذا الحساب معطّل. تواصل مع المسؤول.' : 'الإيميل أو كلمة السر غير صحيحة.');
+    route();
+  });
+
+  $('fSetup').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); err('sErr');
+    try {
+      const l = await T.adminCall('bootstrap', { name: $('sName').value, email: $('sEmail').value, code: $('sCode').value });
+      await sb.auth.signOut();
+      const { error } = await sb.auth.verifyOtp({ token_hash: l.token, type: l.kind });
+      if (error) throw new Error(error.message);
+      history.replaceState(null, '', location.pathname);
+      openSetPw(false);
+    } catch (e) { err('sErr', e.message); }
+  });
+
+  $('btnOut').onclick = async () => { await sb.auth.signOut(); location.replace('./'); };
+  $('btnPw').onclick = () => openSetPw(false);
+  $('mBtn').onclick = () => { history.replaceState(null, '', location.pathname); show('vLogin'); };
+
+  // ---------- إدارة المستخدمين ----------
+  let toolsList = [];
+  const fmt = (d) => d ? new Date(d).toLocaleDateString('ar-LB-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
+  const toolName = (t) => (T.TOOLS[t] || { name: t }).name;
+
+  function showLink(u, l) {
+    $('linkFor').textContent = (l.kind === 'invite' ? 'رابط الدعوة لـ ' : 'رابط دخول جديد لـ ') + (u.name || u.email);
+    $('linkUrl').value = location.href.split('#')[0] + '#t=' + encodeURIComponent(l.token) + '&k=' + l.kind;
+    $('linkBox').hidden = false; $('linkCopy').textContent = 'نسخ';
+  }
+  $('linkCopy').onclick = async () => { try { await navigator.clipboard.writeText($('linkUrl').value); $('linkCopy').textContent = 'نُسخ ✓'; } catch (e) { $('linkUrl').select(); } };
+
+  async function openUsers() {
+    show('vUsers'); err('uErr');
+    try {
+      const r = await T.adminCall('list');
+      toolsList = r.tools;
+      $('iTools').innerHTML = '<legend>الأدوات</legend>' + toolsList.map((t) => `<label class="chk"><input type="checkbox" value="${esc(t)}" checked> ${esc(toolName(t))}</label>`).join('');
+      $('uRows').innerHTML = r.users.map((u) => {
+        const status = u.disabled ? '<span class="pill off">معطّل</span>' : u.last_sign_in_at ? '<span class="pill on">فعّال</span>' : '<span class="pill wait">دعوة معلّقة</span>';
+        const tools = toolsList.map((t) => `<label class="chk"><input type="checkbox" data-tools="${u.id}" value="${esc(t)}" ${u.tools.includes(t) ? 'checked' : ''} ${u.role === 'admin' ? 'disabled' : ''}> ${esc(toolName(t))}</label>`).join(' ');
+        const self = u.id === me.id;
+        const acts = self ? '<span class="muted small">أنت</span>' : `
+          <button class="btn small" data-act="link" data-id="${u.id}" ${u.disabled ? 'disabled' : ''}>رابط دخول جديد</button>
+          <button class="btn small" data-act="dis" data-id="${u.id}" data-v="${u.disabled ? 0 : 1}">${u.disabled ? 'تفعيل' : 'تعطيل'}</button>
+          ${u.disabled ? '' : `<button class="btn small" data-act="admin" data-id="${u.id}">نقل دور المسؤول إليه</button>`}`;
+        return `<tr><td>${esc(u.name) || '—'}</td><td dir="ltr" class="em">${esc(u.email)}</td><td>${u.role === 'admin' ? 'المسؤول' : 'مدقق'}</td><td>${tools}</td><td>${status}</td><td>${fmt(u.last_sign_in_at)}</td><td class="acts"><div>${acts}</div></td></tr>`;
+      }).join('');
+      window.__users = r.users;
+    } catch (e) { err('uErr', e.message); }
+  }
+
+  $('fInvite').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); err('uErr');
+    const tools = [...$('iTools').querySelectorAll('input:checked')].map((x) => x.value);
+    if (!tools.length) return err('uErr', 'اختر أداة واحدة على الأقل.');
+    try {
+      const u = { email: $('iEmail').value.trim(), name: $('iName').value.trim() };
+      const l = await T.adminCall('invite', { ...u, tools });
+      $('fInvite').reset(); await openUsers(); showLink(u, l);
+    } catch (e) { err('uErr', e.message); }
+  });
+
+  $('uRows').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-act]'); if (!b) return;
+    const u = window.__users.find((x) => x.id === b.dataset.id); err('uErr');
+    try {
+      if (b.dataset.act === 'link') { const l = await T.adminCall('link', { user_id: u.id }); showLink(u, l); return; }
+      if (b.dataset.act === 'dis') {
+        if (b.dataset.v === '1' && !confirm('تعطيل حساب ' + (u.name || u.email) + '؟ لن يستطيع الدخول حتى تفعّله.')) return;
+        await T.adminCall('set_disabled', { user_id: u.id, disabled: b.dataset.v === '1' });
+      }
+      if (b.dataset.act === 'admin') {
+        if (!confirm('نقل دور المسؤول إلى ' + (u.name || u.email) + '؟ ستصبح أنت مدققاً، ولن ترى هذه الصفحة بعدها.')) return;
+        await T.adminCall('transfer_admin', { user_id: u.id }); location.replace('./'); return;
+      }
+      openUsers();
+    } catch (e) { err('uErr', e.message); }
+  });
+
+  $('uRows').addEventListener('change', async (ev) => {
+    const c = ev.target.closest('input[data-tools]'); if (!c) return;
+    const id = c.dataset.tools, tools = [...$('uRows').querySelectorAll(`input[data-tools="${id}"]:checked`)].map((x) => x.value);
+    err('uErr');
+    if (!tools.length) { c.checked = true; return err('uErr', 'لكل حساب أداة واحدة على الأقل.'); }
+    try { await T.adminCall('set_tools', { user_id: id, tools }); } catch (e) { c.checked = !c.checked; err('uErr', e.message); }
+  });
+
+  // يُستدعى عند فتح الصفحة وعند تغيّر العنوان بعد # (مثلاً لصق رابط دعوة في التبويب نفسه)
+  async function start() {
+    if (location.hash === '#setup') { show('vSetup'); return; }
+    if (await fromLink()) return;
+    route();
+  }
+  window.addEventListener('hashchange', start);
+  start();
+})();
+</script>
+</body>
+</html>
