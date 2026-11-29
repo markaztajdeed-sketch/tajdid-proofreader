@@ -20,9 +20,9 @@
 </head>
 <body>
 <header class="bar" id="bar" hidden>
-  <a class="brand" href="../"><img src="../shared/logo.png" alt=""><span>التدقيق اللغوي</span></a>
+  <a class="brand" href="../index.html"><img src="../shared/logo.png" alt=""><span>التدقيق اللغوي</span></a>
   <div class="who">
-    <a class="btn ghost" href="../" id="lnkTools" hidden>أدوات المركز</a>
+    <a class="btn ghost" href="../index.html" id="lnkTools" hidden>أدوات المركز</a>
     <span id="whoName"></span>
     <button class="btn ghost" id="btnOut">تسجيل الخروج</button>
   </div>
@@ -339,7 +339,7 @@
     if (b.dataset.dl) download(d); else { document.querySelectorAll('.sum-note').forEach((n) => n.remove()); showSummary(d); }
   });
 
-  $('btnOut').onclick = async () => { if (busy && !confirm('التدقيق لم ينتهِ بعد. الخروج يوقفه. هل تريد الخروج؟')) return; window.onbeforeunload = null; await sb.auth.signOut(); location.replace('../'); };
+  $('btnOut').onclick = async () => { if (busy && !confirm('التدقيق لم ينتهِ بعد. الخروج يوقفه. هل تريد الخروج؟')) return; window.onbeforeunload = null; await sb.auth.signOut(); location.replace('../index.html'); };
 
   T.requireTool('proofreader').then(({ profile }) => {
     me = profile;

@@ -7,7 +7,7 @@
 
   // الأدوات الموجودة في الموقع: عنوان كل أداة نسبةً إلى جذر الموقع
   const TOOLS = {
-    proofreader: { name: 'التدقيق اللغوي', desc: 'ارفع ملف وورد واستلمه مدقّقاً مع تعقّب التغييرات.', href: 'proofreader/' },
+    proofreader: { name: 'التدقيق اللغوي', desc: 'ارفع ملف وورد واستلمه مدقّقاً مع تعقّب التغييرات.', href: 'proofreader/index.html' },
   };
 
   // جلب حساب المستخدم الحالي؛ null إن لم يكن داخلاً أو لم يكن له حساب فعّال
@@ -33,7 +33,7 @@
   }
 
   // لصفحات الأدوات: يتأكد أن المستخدم داخل ومسموح له بهذه الأداة، وإلا يعيده إلى صفحة الدخول
-  async function requireTool(tool, root = '../') {
+  async function requireTool(tool, root = '../index.html') {
     const c = await current();
     if (!c || !c.profile || !(c.profile.tools || []).includes(tool)) { location.replace(root); return new Promise(() => {}); }
     return c;
