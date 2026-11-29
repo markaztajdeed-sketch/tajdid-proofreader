@@ -5,25 +5,351 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>التدقيق اللغوي</title>
 <link rel="icon" href="../shared/logo.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="../shared/site.css">
+<link rel="stylesheet" href="proofreader.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="../shared/auth.js"></script>
+<script src="lib/dictionary.js"></script>
+<script src="lib/engine.js"></script>
+<script src="lib/guide.js"></script>
+<script src="lib/prompt.js"></script>
 </head>
 <body>
-<!-- مؤقت (الخطوة 1): صفحة التدقيق نفسها تُنقل إلى هنا في الخطوة 2 -->
-<section class="view center"><div class="card narrow" id="box" hidden>
-  <h1>التدقيق اللغوي</h1>
-  <p class="muted" id="hi"></p>
-  <p class="muted">صفحة رفع الملف وتنزيله تُبنى في الخطوة التالية.</p>
-  <button class="btn ghost wide" id="out">تسجيل الخروج</button>
-</div></section>
+<header class="bar" id="bar" hidden>
+  <a class="brand" href="../"><img src="../shared/logo.png" alt=""><span>التدقيق اللغوي</span></a>
+  <div class="who">
+    <a class="btn ghost" href="../" id="lnkTools" hidden>أدوات المركز</a>
+    <span id="whoName"></span>
+    <button class="btn ghost" id="btnOut">تسجيل الخروج</button>
+  </div>
+</header>
+
+<main class="view page" id="main" hidden>
+  <!-- الرفع -->
+  <label class="drop card" id="drop">
+    <input type="file" id="file" accept=".docx" multiple hidden>
+    <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+    <b>ارفع ملف وورد</b>
+    <span class="muted">اسحب الملف إلى هنا أو انقر لاختياره (‎.docx). يصلك الملف مدقّقاً، وتصحيحات الذكاء الاصطناعي فيه بتعقّب التغييرات.</span>
+  </label>
+
+  <!-- التقدّم -->
+  <div class="card run" id="run" hidden>
+    <div class="run-head"><b id="runName"></b><span class="muted" id="runQueue"></span></div>
+    <div class="steps"><span id="stEng">المحرك</span><span id="stAi">الذكاء الاصطناعي</span><span id="stOut">تجهيز الملف</span></div>
+    <div class="bar-out"><div class="bar-in" id="runBar"></div></div>
+    <p class="muted small" id="runMsg"></p>
+    <p class="warn small">لا تغلق هذه الصفحة حتى ينتهي التدقيق.</p>
+  </div>
+  <p class="err" id="err" hidden></p>
+
+  <!-- الملخص -->
+  <section class="card sum" id="sum" hidden>
+    <div class="sum-head"><h2 id="sumTitle"></h2>
+      <div><button class="btn primary" id="sumDl">تنزيل الملف المدقّق</button> <button class="btn ghost" id="sumClose">إغلاق</button></div></div>
+    <div class="stats" id="sumStats"></div>
+    <h3>تصحيحات الذكاء الاصطناعي <span class="muted small">(بتعقّب التغييرات في الملف، مع شرح في تعليق)</span></h3>
+    <table class="list" id="sumAi"><thead><tr><th>الفقرة</th><th>التصحيح</th><th>النوع</th><th>الشرح</th></tr></thead><tbody></tbody></table>
+    <div id="sumStyleBox"><h3>اقتراحات أسلوبية <span class="muted small">(لم تُطبَّق على النص)</span></h3><ul class="style" id="sumStyle"></ul></div>
+    <h3>تصحيحات المحرك <span class="muted small">(طُبّقت مباشرة بلا تعقّب)</span></h3>
+    <table class="list" id="sumEng"><thead><tr><th>القاعدة</th><th>العدد</th><th>أمثلة</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <!-- المستندات -->
+  <div class="head"><h1 id="listTitle">مستنداتي</h1></div>
+  <table class="list docs">
+    <thead><tr><th>المستند</th><th id="thOwner" hidden>المدقق</th><th>التاريخ</th><th>الحالة</th><th>الملف</th><th></th></tr></thead>
+    <tbody id="docs"></tbody>
+  </table>
+  <p class="muted small">يبقى الملف المدقّق 30 يوماً ثم يُمحى، ويبقى اسمه وملخّصه في القائمة.</p>
+</main>
+
 <script>
-Tajdid.requireTool('proofreader').then(({ profile }) => {
-  document.getElementById('hi').textContent = 'أهلاً ' + (profile.name || profile.email) + '.';
-  document.getElementById('box').hidden = false;
-  document.getElementById('out').onclick = async () => { await Tajdid.sb.auth.signOut(); location.replace('../'); };
-});
+(function () {
+  'use strict';
+  const T = window.Tajdid, sb = T.sb, $ = (id) => document.getElementById(id);
+  const E = window.TajdidEngine, G = window.TajdidGuide, D = window.TajdidDict;
+  const MODEL = 'opus';             // النموذج المعتمد حالياً؛ يُغيَّر هنا فقط
+  const MAX_COST = 5;               // سقف أمان لكلفة المستند الواحد بالدولار
+  const BATCH_WORDS = 700, PARALLEL = 2;
+  const PRICE = { opus: [4, 20, 0.20, 5], sonnet: [2, 10, 0.10, 2.5] }; // دولار لكل مليون رمز: إدخال، إخراج، قراءة ذاكرة، كتابة ذاكرة
+  const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const xml = { parse: (s) => new DOMParser().parseFromString(s, 'application/xml'), serialize: (d) => new XMLSerializer().serializeToString(d) };
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let me = null, busy = false, docsCache = [], shown = null;
+  const queue = [];
+
+  const err = (m) => { $('err').textContent = m || ''; $('err').hidden = !m; };
+  const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  const outName = (name) => name.replace(/\.docx$/i, '') + ' - مدقّق.docx';
+
+  // ---------------- تعليمات النموذج: التعليمات + الدليل + القرارات + الأعلام والكلمات المعتمدة
+  function systemText() {
+    const rules = G.rules.map((r) => '### القاعدة ' + r.no + ': ' + r.title + '\n' + r.text.join('\n') + (r.tool ? '\n(ما يفعله المحرك: ' + r.tool + ')' : '')).join('\n\n');
+    const dec = G.decisions.map((d) => '- ' + d.title + ': ' + d.text).join('\n');
+    const names = (D.names || []).map((n) => n.name + ((n.variants && n.variants.length) ? ' (لا: ' + n.variants.join('، ') + ')' : '')).join('؛ ');
+    const words = (D.words || []).filter((w) => w.good).map((w) => w.good + (w.bad ? ' (لا: ' + [].concat(w.bad).join('، ') + ')' : '')).join('؛ ');
+    return window.TajdidPrompt + '\n\n# دليل المدققين في مركز تجديد\n\n' + rules + '\n\n# قرارات رئيس المدققين\n' + dec +
+      '\n\n# الأعلام المعتمدة\n' + names + '\n\n# الكلمات المعتمدة\n' + words;
+  }
+
+  // ---------------- فحص تصحيحات النموذج (كما في صفحة التجربة)
+  function ranges(st, p) {
+    const t = p.text, verse = [], quote = [];
+    const r = E.findGroups(t, { opts: { translated: false }, where: p.where, inNotes: p.inNotes, lexicon: st.lexicon });
+    (r.quran || []).forEach(([a, b]) => verse.push([a, b]));
+    let m; const reV = /﴿[^﴾]*﴾|\{[^}]*\}|\}[^{]*\{/g;
+    while ((m = reV.exec(t))) verse.push([m.index, m.index + m[0].length - 1]);
+    const reQ = /«[^»]*»|“[^”]*”|"[^"]*"/g;
+    while ((m = reQ.exec(t))) if (m[0].split(/\s+/).length >= 8) quote.push([m.index, m.index + m[0].length - 1]);
+    return { verse, quote };
+  }
+  const hit = (s, e, rs) => rs.some(([a, b]) => s <= b && e - 1 >= a);
+  const bare = (s) => s.replace(/[ّ،؛:.!؟?,;"«»“”()\[\]\-–—\s]/g, '');
+  const NAMES = new Set((D.names || []).flatMap((n) => [n.name].concat(n.variants || [])).flatMap((s) => s.split(/\s+/)).filter((w) => w.length > 2));
+
+  function place(st, c) {
+    const p = st.paras[c.p - 1];
+    if (!p) return 'رقم الفقرة غير موجود';
+    if (typeof c.find !== 'string' || typeof c.replace !== 'string' || !c.find) return 'صيغة ناقصة';
+    if (c.type === 'أسلوبية' || c.find === c.replace) return c.comment ? 'style' : 'لا تغيير';
+    if ([c.why, c.comment].some((t) => /(^|[.،؛]\s*)(لا حاجة|لا داعي|لا يلزم|سليم|لا شيء)\s*[.،؛]?\s*$|غير لازم|لا (حاجة|داعي) (لل|إلى ال)(تغيير|تعديل)|لا يلزم (ال)?(تغيير|تعديل)|لا تغيير|تُهمل|لا خطأ|يطبّ?قه المحرك/.test(t || ''))) return 'شرحه يقول لا حاجة للتغيير';
+    const noHarakat = (t) => t.replace(/[ٌ-ِْٰ]/g, '');
+    if (noHarakat(c.find) === noHarakat(c.replace)) return 'يضيف حركات فقط';
+    const i = p.text.indexOf(c.find);
+    if (i < 0) return 'النص غير موجود في الفقرة';
+    if (p.text.indexOf(c.find, i + 1) >= 0) return 'النص مكرر في الفقرة';
+    const s = i, e = i + c.find.length, rg = ranges(st, p);
+    if (hit(s, e, rg.verse)) return 'داخل آية';
+    if (hit(s, e, rg.quote) && bare(c.find) !== bare(c.replace)) return 'داخل اقتباس (غير الشدة والترقيم)';
+    const fw = c.find.split(/\s+/), rw = new Set(c.replace.split(/\s+/));
+    if (fw.some((w) => { const b = w.replace(/[^ء-ي]/g, '').replace(/^[وفبلك]?(ال)?/, ''); return (NAMES.has(b) || NAMES.has(w)) && !rw.has(w); })) return 'يغيّر علماً معتمداً';
+    const lat = (t) => (t.match(/[A-Za-z]+/g) || []).join(' ');
+    if (/[A-Za-z]/.test(c.find) && lat(c.find) !== lat(c.replace)) return 'نص أجنبي';
+    const rule = { author: 'الذكاء الاصطناعي' };
+    const note = 'الذكاء الاصطناعي · ' + (c.type || '') + (c.rule ? ' · القاعدة ' + c.rule : '') + '\n' + (c.why || '');
+    const edits = E.diffEdits(c.find, c.replace, rule).map((x) => ({ start: x.start + s, end: x.end + s, repl: x.repl, rule, note }));
+    if (p.ai.some((o) => o.some((x) => edits.some((y) => y.start <= x.end && y.end >= x.start)))) return 'يتداخل مع تصحيح آخر';
+    p.ai.push(edits);
+    return null;
+  }
+
+  function batches(st) {
+    const out = []; let cur = [], w = 0;
+    for (const p of st.paras) {
+      if (!p.text.trim() || !/[؀-ۿ]/.test(p.text)) continue;
+      const pw = p.text.split(/\s+/).length;
+      if (cur.length && w + pw > BATCH_WORDS) { out.push(cur); cur = []; w = 0; }
+      cur.push(p); w += pw;
+    }
+    if (cur.length) out.push(cur);
+    return out;
+  }
+
+  async function callAi(system, text, tries = 3) {
+    for (let k = 0; ; k++) {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) throw new Error('انتهت جلسة الدخول. سجّل الدخول من جديد.');
+      const r = await fetch(T.URL + '/functions/v1/ai-proofread', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: T.KEY, Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ model: MODEL, system, text }),
+      });
+      const j = await r.json().catch(() => ({ error: 'جواب غير مفهوم (' + r.status + ')' }));
+      if (r.ok) return j;
+      if (r.status === 401 || k + 1 >= tries || /ANTHROPIC_API_KEY/.test(j.error || '') || ![429, 500, 502, 503, 504, 529].includes(r.status)) throw new Error(j.error || ('خطأ ' + r.status));
+      await new Promise((res) => setTimeout(res, 15000 * (k + 1)));
+    }
+  }
+  const costOf = (u) => { const [i, o, cr, cw] = PRICE[MODEL]; return ((u.input_tokens || 0) * i + (u.output_tokens || 0) * o + (u.cache_read_input_tokens || 0) * cr + (u.cache_creation_input_tokens || 0) * cw) / 1e6; };
+
+  // ---------------- ملخص تصحيحات المحرك: العدد لكل قاعدة مع أمثلة من الكلمة كاملة
+  const ruleName = (r) => r.no ? 'القاعدة ' + r.no + ': ' + r.name : (r.label || 'المحرك') + ': ' + r.name;
+  function engineSummary(paras) {
+    const by = new Map();
+    for (const p of paras) for (const e of p.eng) {
+      const k = ruleName(e.rule || {});
+      if (!by.has(k)) by.set(k, { rule: k, n: 0, ex: [] });
+      const g = by.get(k); g.n++;
+      if (g.ex.length < 3) {
+        let a = e.start, b = e.end;
+        while (a > 0 && !/\s/.test(p.orig[a - 1]) && e.start - a < 20) a--;
+        while (b < p.orig.length && !/\s/.test(p.orig[b]) && b - e.end < 20) b++;
+        const before = p.orig.slice(a, b), after = before.slice(0, e.start - a) + e.repl + before.slice(e.end - a);
+        const ex = (before.trim() || '␣') + ' ← ' + (after.trim() || '␣');
+        if (before !== after && !g.ex.includes(ex)) g.ex.push(ex);
+      }
+    }
+    return [...by.values()].sort((x, y) => y.n - x.n);
+  }
+
+  // ---------------- التدقيق الكامل لملف واحد
+  async function processFile(f) {
+    const ui = (stage, pct, msg) => {
+      ['stEng', 'stAi', 'stOut'].forEach((id, i) => { $(id).className = i < stage ? 'done' : i === stage ? 'now' : ''; });
+      $('runBar').style.width = Math.round(pct) + '%'; if (msg !== undefined) $('runMsg').textContent = msg;
+    };
+    $('runName').textContent = f.name; $('run').hidden = false; err(''); ui(0, 2, 'يقرأ الملف ويطبّق قواعد المحرك…');
+    const t0 = Date.now(); let row = null;
+    try {
+      if (!/\.docx$/i.test(f.name)) throw new Error('الملف ليس ملف وورد (‎.docx).');
+      const buf = await f.arrayBuffer();
+      const res = await E.loadDocx(JSZip, buf.slice(0), { translated: false }, xml);
+      const st = { lexicon: res.lexicon, paras: res.paras.map((p, i) => {
+        const eng = p.groups.flatMap((g) => g.edits.map((e) => Object.assign({}, e, { rule: g.rule, note: null })));
+        return { n: i + 1, key: p.key, where: p.where, inNotes: p.inNotes, orig: p.text, eng, text: E.applyEdits(p.text, eng), ai: [] };
+      }) };
+      const words = st.paras.reduce((n, p) => n + (p.orig.match(/\S+/g) || []).length, 0);
+      const ins = await sb.from('documents').insert({ name: f.name, status: 'processing', words, model: MODEL }).select('id').single();
+      if (ins.error) throw new Error('تعذّر حفظ المستند: ' + ins.error.message);
+      row = ins.data.id; loadDocs();
+
+      // الذكاء الاصطناعي، دفعات متوازية
+      const system = systemText(), bs = batches(st), accepted = [], style = [];
+      let done = 0, next = 0, dropped = 0, cost = 0, stopped = '', failed = 0;
+      ui(1, 5, 'يرسل النص إلى الذكاء الاصطناعي (0 من ' + bs.length + ')…');
+      const worker = async () => {
+        while (!stopped && next < bs.length) {
+          const b = bs[next++];
+          const text = b.map((p) => '[' + p.n + (p.inNotes ? ' هامش' : '') + '] ' + p.text).join('\n\n');
+          try {
+            const r = await callAi(system, text);
+            cost += costOf(r.usage || {});
+            let list = [];
+            try { const t = r.text, a = t.indexOf('{'), z = t.lastIndexOf('}'); list = JSON.parse(t.slice(a, z + 1)).corrections || []; } catch (e) { failed++; }
+            for (const c of list) {
+              const why = place(st, c);
+              if (!why) accepted.push({ p: c.p, find: c.find, replace: c.replace, type: c.type || '', why: c.why || '' });
+              else if (why === 'style') style.push({ p: c.p, find: c.find, comment: c.comment });
+              else dropped++;
+            }
+          } catch (e) {
+            if (/تسجيل الدخول|جلسة/.test(e.message)) stopped = e.message;
+            else failed++;
+          }
+          done++;
+          ui(1, 5 + 85 * done / bs.length, 'الذكاء الاصطناعي: ' + done + ' من ' + bs.length + ' دفعات');
+          if (cost >= MAX_COST) stopped = 'بلغت الكلفة سقف الأمان ($' + MAX_COST + ')';
+        }
+      };
+      await Promise.all(Array.from({ length: PARALLEL }, worker));
+      if (stopped && !accepted.length) throw new Error(stopped);
+      if (failed === bs.length && bs.length) throw new Error('لم يصل أي جواب من الذكاء الاصطناعي. حاول بعد قليل.');
+
+      // الملف: المحرك يُطبَّق نظيفاً، ثم تُضاف تصحيحات الذكاء الاصطناعي بتعقّب التغييرات
+      ui(2, 92, 'يجهّز ملف وورد…');
+      const byKey = new Map(st.paras.map((p) => [p.key, p]));
+      const clean = await E.exportDocx(JSZip, buf.slice(0), (key, text) => { const p = byKey.get(key); return p && p.orig === text ? p.eng : null; }, { translated: false, clean: true }, xml);
+      let skipped = 0;
+      const out = await E.exportDocx(JSZip, clean, (key, text) => {
+        const p = byKey.get(key); if (!p || !p.ai.length) return null;
+        if (p.text !== text) { skipped += p.ai.length; return null; }
+        return p.ai.flat().sort((a, b) => a.start - b.start || a.end - b.end);
+      }, { translated: false, clean: false }, xml);
+      const blob = new Blob([out], { type: DOCX });
+
+      const summary = {
+        paras: st.paras.length, words, seconds: Math.round((Date.now() - t0) / 1000),
+        engine: engineSummary(st.paras), engineTotal: st.paras.reduce((n, p) => n + p.eng.length, 0),
+        ai: accepted, style, dropped, skipped, batches: bs.length, failedBatches: failed, stopped,
+      };
+      const path = me.id + '/' + row + '.docx';
+      const up = await sb.storage.from('outputs').upload(path, blob, { contentType: DOCX, upsert: true });
+      const upd = await sb.from('documents').update({ status: 'ready', file_path: up.error ? null : path, summary, cost: +cost.toFixed(4), finished_at: new Date().toISOString(), error: up.error ? 'لم يُحفظ الملف على الخادم: ' + up.error.message : null }).eq('id', row);
+      ui(3, 100, 'انتهى.');
+      save(blob, outName(f.name));
+      await loadDocs();
+      showSummary({ id: row, name: f.name, summary, cost, file_path: up.error ? null : path }, blob);
+      if (up.error || upd.error) err('نزل الملف على جهازك، لكن ' + (up.error ? 'لم يُحفظ على الخادم: ' + up.error.message : 'لم يُحدَّث سجلّه: ' + upd.error.message));
+    } catch (e) {
+      err('تعذّر تدقيق «' + f.name + '»: ' + e.message);
+      if (row) { await sb.from('documents').update({ status: 'failed', error: e.message, finished_at: new Date().toISOString() }).eq('id', row); loadDocs(); }
+    } finally {
+      $('run').hidden = true;
+    }
+  }
+
+  async function runQueue() {
+    if (busy) return; busy = true;
+    window.onbeforeunload = () => 'التدقيق لم ينتهِ بعد.';
+    while (queue.length) { $('runQueue').textContent = queue.length > 1 ? 'وبعده ' + (queue.length - 1) + ' ملف' : ''; await processFile(queue.shift()); }
+    window.onbeforeunload = null; busy = false;
+  }
+  function addFiles(list) { for (const f of list) queue.push(f); runQueue(); }
+  $('file').onchange = () => { addFiles([...$('file').files]); $('file').value = ''; };
+  $('drop').addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); });
+  $('drop').addEventListener('dragleave', () => $('drop').classList.remove('over'));
+  $('drop').addEventListener('drop', (e) => { e.preventDefault(); $('drop').classList.remove('over'); addFiles([...e.dataTransfer.files]); });
+
+  // ---------------- الملخص
+  function showSummary(d, blob) {
+    const s = d.summary || {}; shown = { d, blob };
+    $('sumTitle').textContent = 'ملخص: ' + d.name.replace(/\.docx$/i, '');
+    const stat = (v, l) => `<div><b>${esc(v)}</b>${esc(l)}</div>`;
+    $('sumStats').innerHTML = stat(s.paras ?? '—', 'فقرة') + stat(s.words ?? '—', 'كلمة') + stat(s.engineTotal ?? 0, 'تصحيح للمحرك') +
+      stat((s.ai || []).length, 'تصحيح للذكاء الاصطناعي') + stat((s.style || []).length, 'اقتراح أسلوبي') +
+      stat(s.seconds != null ? (s.seconds >= 60 ? Math.floor(s.seconds / 60) + ' د ' + (s.seconds % 60) + ' ث' : s.seconds + ' ث') : '—', 'الوقت') +
+      (me.role === 'admin' && d.cost != null ? stat('$' + Number(d.cost).toFixed(2), 'الكلفة') : '');
+    $('sumAi').tBodies[0].innerHTML = (s.ai || []).map((c) => `<tr><td>${esc(c.p)}</td><td><del>${esc(c.find)}</del> ← <ins>${esc(c.replace)}</ins></td><td>${esc(c.type)}</td><td>${esc(c.why)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">لا تصحيحات.</td></tr>';
+    $('sumStyleBox').hidden = !(s.style || []).length;
+    $('sumStyle').innerHTML = (s.style || []).map((c) => `<li><span class="muted">فقرة ${esc(c.p)}:</span> «${esc(c.find)}»: ${esc(c.comment)}</li>`).join('');
+    $('sumEng').tBodies[0].innerHTML = (s.engine || []).map((g) => `<tr><td>${esc(g.rule)}</td><td>${g.n}</td><td class="ex">${g.ex.map(esc).join('<br>')}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">لا تصحيحات.</td></tr>';
+    const notes = [];
+    if (s.stopped) notes.push('توقف قبل النهاية: ' + s.stopped);
+    if (s.failedBatches) notes.push(s.failedBatches + ' من دفعات النص لم يرجع جوابها من الذكاء الاصطناعي، فلم تُدقَّق تلك الفقرات به.');
+    if (s.skipped) notes.push(s.skipped + ' تصحيح من الذكاء الاصطناعي لم يدخل الملف.');
+    if (notes.length) $('sumStats').insertAdjacentHTML('afterend', '<p class="warn small sum-note">' + notes.map(esc).join('<br>') + '</p>');
+    $('sumDl').hidden = !blob && !d.file_path;
+    $('sum').hidden = false; $('sum').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  $('sumClose').onclick = () => { $('sum').hidden = true; document.querySelectorAll('.sum-note').forEach((n) => n.remove()); shown = null; };
+  $('sumDl').onclick = () => { if (shown) download(shown.d, shown.blob); };
+
+  async function download(d, blob) {
+    if (blob) return save(blob, outName(d.name));
+    const r = await sb.storage.from('outputs').download(d.file_path);
+    if (r.error) return err('تعذّر تنزيل الملف: ' + r.error.message);
+    save(r.data, outName(d.name));
+  }
+
+  // ---------------- قائمة المستندات
+  const fmt = (d) => new Date(d).toLocaleString('ar-LB-u-nu-latn', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  async function loadDocs() {
+    const admin = me.role === 'admin';
+    const q = sb.from('documents').select(admin ? '*, profiles(name, email)' : '*').order('created_at', { ascending: false }).limit(200);
+    const { data, error } = await q;
+    if (error) return err('تعذّر تحميل القائمة: ' + error.message);
+    docsCache = data;
+    $('thOwner').hidden = !admin;
+    $('docs').innerHTML = data.map((d) => {
+      const days = Math.ceil((new Date(d.expires_at) - Date.now()) / 86400000);
+      const status = d.status === 'ready' ? '<span class="pill on">جاهز</span>' : d.status === 'failed' ? `<span class="pill off" title="${esc(d.error)}">لم يكتمل</span>` : '<span class="pill wait">جارٍ التدقيق</span>';
+      const file = d.file_path ? `<button class="btn small" data-dl="${d.id}">تنزيل</button> <span class="muted small">باقٍ ${days} يوماً</span>` : d.status === 'ready' ? '<span class="muted small">مُحي الملف</span>' : '—';
+      return `<tr><td>${esc(d.name.replace(/\.docx$/i, ''))}</td>${admin ? `<td>${esc(d.profiles ? (d.profiles.name || d.profiles.email) : '')}</td>` : ''}<td>${fmt(d.created_at)}</td><td>${status}</td><td>${file}</td><td>${d.summary ? `<button class="btn small ghost" data-sum="${d.id}">الملخص</button>` : ''}</td></tr>`;
+    }).join('') || `<tr><td colspan="${admin ? 6 : 5}" class="muted">لا مستندات بعد.</td></tr>`;
+  }
+  $('docs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const d = docsCache.find((x) => x.id === (b.dataset.dl || b.dataset.sum));
+    if (!d) return;
+    if (b.dataset.dl) download(d); else { document.querySelectorAll('.sum-note').forEach((n) => n.remove()); showSummary(d); }
+  });
+
+  $('btnOut').onclick = async () => { if (busy && !confirm('التدقيق لم ينتهِ بعد. الخروج يوقفه. هل تريد الخروج؟')) return; window.onbeforeunload = null; await sb.auth.signOut(); location.replace('../'); };
+
+  T.requireTool('proofreader').then(({ profile }) => {
+    me = profile;
+    $('whoName').textContent = me.name || me.email;
+    $('lnkTools').hidden = me.role !== 'admin';
+    $('listTitle').textContent = me.role === 'admin' ? 'كل المستندات' : 'مستنداتي';
+    $('bar').hidden = false; $('main').hidden = false;
+    loadDocs();
+  });
+})();
 </script>
 </body>
 </html>
