@@ -14,7 +14,7 @@
 </head>
 <body>
 <header class="bar" id="bar" hidden>
-  <a class="brand" href="./"><img src="shared/logo.png" alt=""><span>أدوات مركز تجديد</span></a>
+  <a class="brand" href="index.html"><img src="shared/logo.png" alt=""><span>أدوات مركز تجديد</span></a>
   <div class="who"><span id="whoName"></span>
     <button class="btn ghost" id="btnPw">تغيير كلمة السر</button>
     <button class="btn ghost" id="btnOut">تسجيل الخروج</button>
@@ -79,7 +79,7 @@
 
   <!-- إدارة المستخدمين (للمسؤول) -->
   <section class="view page" id="vUsers" hidden>
-    <div class="head"><h1>المستخدمون</h1><a class="btn ghost" href="./">رجوع إلى الأدوات</a></div>
+    <div class="head"><h1>المستخدمون</h1><a class="btn ghost" href="index.html">رجوع إلى الأدوات</a></div>
     <form class="card row" id="fInvite">
       <label>الإيميل<input type="email" id="iEmail" required></label>
       <label>الاسم (اختياري)<input id="iName"></label>
@@ -186,7 +186,7 @@
     } catch (e) { err('sErr', e.message); }
   });
 
-  $('btnOut').onclick = async () => { await sb.auth.signOut(); location.replace('./'); };
+  $('btnOut').onclick = async () => { await sb.auth.signOut(); location.replace('index.html'); };
   $('btnPw').onclick = () => openSetPw(false);
   $('mBtn').onclick = () => { history.replaceState(null, '', location.pathname); show('vLogin'); };
 
@@ -244,7 +244,7 @@
       }
       if (b.dataset.act === 'admin') {
         if (!confirm('نقل دور المسؤول إلى ' + (u.name || u.email) + '؟ ستصبح أنت مدققاً، ولن ترى هذه الصفحة بعدها.')) return;
-        await T.adminCall('transfer_admin', { user_id: u.id }); location.replace('./'); return;
+        await T.adminCall('transfer_admin', { user_id: u.id }); location.replace('index.html'); return;
       }
       openUsers();
     } catch (e) { err('uErr', e.message); }
