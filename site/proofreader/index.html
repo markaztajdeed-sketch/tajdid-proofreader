@@ -109,8 +109,29 @@
     return { verse, quote };
   }
   const hit = (s, e, rs) => rs.some(([a, b]) => s <= b && e - 1 >= a);
-  const bare = (s) => s.replace(/[ّ،؛:.!؟?,;"«»“”()\[\]\-–—\s]/g, '');
+  const bare = (s) => s.replace(/[ّ،؛:.!؟?,;"«»“”()\[\]﴿﴾\-–—\s]/g, '');
   const NAMES = new Set((D.names || []).flatMap((n) => [n.name].concat(n.variants || [])).flatMap((s) => s.split(/\s+/)).filter((w) => w.length > 2));
+
+  // داخل الاقتباس: أخطاء واضحة لا تغيّر الكلمة فقط (قرار بشار 29/11/2026)
+  const normW = (w) => w.replace(/[ً-ْ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+  function dist1(a, b) { // مسافة تحرير (مع قلب حرفين متجاورين) لا تزيد على 1
+    if (Math.abs(a.length - b.length) > 1) return false;
+    const d = []; for (let i = 0; i <= a.length; i++) { d[i] = [i]; } for (let j = 0; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+    return d[a.length][b.length] <= 1;
+  }
+  function quoteOk(c) {
+    if (bare(c.find) === bare(c.replace)) return true;
+    if (c.type === 'نحوية' || c.type === 'صرفية') return false;
+    const ws = (t) => t.replace(/[،؛:.!؟?,;"«»“”()\[\]﴿﴾\-–—]/g, ' ').split(/\s+/).filter(Boolean);
+    const a = ws(c.find), b = ws(c.replace);
+    if (a.length !== b.length) return false;
+    return a.every((w, k) => { const x = normW(w), y = normW(b[k]); return x === y || y === x + 'ا' || dist1(x, y); });
+  }
+  const VERSE_MARKS = /^[﴿﴾{}"«»“”()\s]*$/;
 
   function place(st, c) {
     const p = st.paras[c.p - 1];
@@ -124,15 +145,18 @@
     if (i < 0) return 'النص غير موجود في الفقرة';
     if (p.text.indexOf(c.find, i + 1) >= 0) return 'النص مكرر في الفقرة';
     const s = i, e = i + c.find.length, rg = ranges(st, p);
-    if (hit(s, e, rg.verse)) return 'داخل آية';
-    if (hit(s, e, rg.quote) && bare(c.find) !== bare(c.replace)) return 'داخل اقتباس (غير الشدة والترقيم)';
-    const fw = c.find.split(/\s+/), rw = new Set(c.replace.split(/\s+/));
-    if (fw.some((w) => { const b = w.replace(/[^ء-ي]/g, '').replace(/^[وفبلك]?(ال)?/, ''); return (NAMES.has(b) || NAMES.has(w)) && !rw.has(w); })) return 'يغيّر علماً معتمداً';
+    const fw = c.find.split(/\s+/), letters = (w) => w.replace(/[^ء-ي]/g, '');
+    const rw = new Set(c.replace.split(/\s+/).flatMap((w) => [w, letters(w)]));
+    if (fw.some((w) => { const b = letters(w).replace(/^[وفبلك]?(ال)?/, ''); return (NAMES.has(b) || NAMES.has(w)) && !rw.has(w) && !rw.has(letters(w)); })) return 'يغيّر علماً معتمداً';
     const lat = (t) => (t.match(/[A-Za-z]+/g) || []).join(' ');
     if (/[A-Za-z]/.test(c.find) && lat(c.find) !== lat(c.replace)) return 'نص أجنبي';
     const rule = { author: 'الذكاء الاصطناعي' };
     const note = 'الذكاء الاصطناعي · ' + (c.type || '') + (c.rule ? ' · القاعدة ' + c.rule : '') + '\n' + (c.why || '');
     const edits = E.diffEdits(c.find, c.replace, rule).map((x) => ({ start: x.start + s, end: x.end + s, repl: x.repl, rule, note }));
+    const inQ = edits.filter((x) => hit(x.start, Math.max(x.end, x.start + 1), rg.quote) && !hit(x.start, Math.max(x.end, x.start + 1), rg.verse));
+    if (inQ.some((x) => bare(p.text.slice(x.start, x.end)) !== bare(x.repl)) && !quoteOk(c)) return 'داخل اقتباس (غير الأخطاء الواضحة)';
+    // الآية: تُغيَّر أقواسها وتخريجها فقط، لا حرف ولا حركة من نصها
+    if (edits.some((x) => hit(x.start, Math.max(x.end, x.start + 1), rg.verse) && !(VERSE_MARKS.test(p.text.slice(x.start, x.end)) && VERSE_MARKS.test(x.repl)))) return 'داخل آية';
     if (p.ai.some((o) => o.some((x) => edits.some((y) => y.start <= x.end && y.end >= x.start)))) return 'يتداخل مع تصحيح آخر';
     p.ai.push(edits);
     return null;
