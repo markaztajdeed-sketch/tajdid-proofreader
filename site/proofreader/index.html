@@ -14,14 +14,13 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="../shared/auth.js"></script>
 <script src="lib/dictionary.js"></script>
-<script src="lib/engine.js"></script>
-<script src="lib/guide.js"></script>
-<script src="lib/prompt.js"></script>
+<!-- المحرك والدليل والتعليمات تُحمَّل بعد إعدادات المسؤول (القاموس المضاف والقواعد المطفأة) -->
 </head>
 <body>
 <header class="bar" id="bar" hidden>
   <a class="brand" href="../index.html"><img src="../shared/logo.png" alt=""><span>التدقيق اللغوي</span></a>
   <div class="who">
+    <a class="btn ghost" href="admin/index.html" id="lnkAdmin" hidden>إدارة التدقيق</a>
     <a class="btn ghost" href="../index.html" id="lnkTools" hidden>أدوات المركز</a>
     <span id="whoName"></span>
     <button class="btn ghost" id="btnOut">تسجيل الخروج</button>
@@ -69,10 +68,16 @@
 </main>
 
 <script>
-(function () {
+(async function () {
   'use strict';
   const T = window.Tajdid, sb = T.sb, $ = (id) => document.getElementById(id);
+  let SET = {};
+  try { SET = await T.getSettings('proofreader'); } catch (e) { console.warn(e); }
+  T.mergeDict(window.TajdidDict, SET.dictAdds);
+  await T.loadScripts(['lib/engine.js', 'lib/guide.js', 'lib/prompt.js']);
   const E = window.TajdidEngine, G = window.TajdidGuide, D = window.TajdidDict;
+  // القواعد التي أطفأها المسؤول لا تُطبَّق؛ قواعد القاموس تعمل دائماً
+  const OFF = new Set((SET.off || []).filter((id) => !(E.RULES.find((r) => r.id === id) || {}).dict));
   const MODEL = 'opus';             // النموذج المعتمد حالياً؛ يُغيَّر هنا فقط
   const MAX_COST = 5;               // سقف أمان لكلفة المستند الواحد بالدولار
   const BATCH_WORDS = 700, PARALLEL = 2;
@@ -224,7 +229,7 @@
       const buf = await f.arrayBuffer();
       const res = await E.loadDocx(JSZip, buf.slice(0), { translated: false }, xml);
       const st = { lexicon: res.lexicon, paras: res.paras.map((p, i) => {
-        const eng = p.groups.flatMap((g) => g.edits.map((e) => Object.assign({}, e, { rule: g.rule, note: null })));
+        const eng = p.groups.filter((g) => !OFF.has(g.rule.id)).flatMap((g) => g.edits.map((e) => Object.assign({}, e, { rule: g.rule, note: null })));
         return { n: i + 1, key: p.key, where: p.where, inNotes: p.inNotes, orig: p.text, eng, text: E.applyEdits(p.text, eng), ai: [] };
       }) };
       const words = st.paras.reduce((n, p) => n + (p.orig.match(/\S+/g) || []).length, 0);
@@ -369,6 +374,7 @@
     me = profile;
     $('whoName').textContent = me.name || me.email;
     $('lnkTools').hidden = me.role !== 'admin';
+    $('lnkAdmin').hidden = me.role !== 'admin';
     $('listTitle').textContent = me.role === 'admin' ? 'كل المستندات' : 'مستنداتي';
     $('bar').hidden = false; $('main').hidden = false;
     loadDocs();

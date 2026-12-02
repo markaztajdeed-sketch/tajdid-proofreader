@@ -39,5 +39,29 @@
     return c;
   }
 
-  window.Tajdid = { sb, URL, KEY, TOOLS, current, adminCall, requireTool };
+  // إعدادات أداة مشتركة بين الجميع (جدول tool_settings): يقرؤها من له الأداة، ويكتبها المسؤول وحده
+  async function getSettings(tool) {
+    const { data, error } = await sb.from('tool_settings').select('key,value').eq('tool', tool);
+    if (error) throw new Error('تعذّر تحميل إعدادات الأداة: ' + error.message);
+    const o = {}; (data || []).forEach((r) => { o[r.key] = r.value; });
+    return o;
+  }
+  async function setSetting(tool, key, value) {
+    const { error } = await sb.from('tool_settings').upsert({ tool, key, value, updated_at: new Date().toISOString() });
+    if (error) throw new Error('تعذّر حفظ الإعداد على الخادم: ' + error.message);
+  }
+  // تحميل ملفات js بالترتيب (بعد جلب الإعدادات، لأن المحرك يقرأ القاموس عند تحميله)
+  function loadScripts(srcs) {
+    return srcs.reduce((p, src) => p.then(() => new Promise((res, rej) => {
+      const el = document.createElement('script'); el.src = src; el.onload = res;
+      el.onerror = () => rej(new Error('تعذّر تحميل ' + src)); document.head.appendChild(el);
+    })), Promise.resolve());
+  }
+  // ما أضافه المسؤول إلى القاموس يُضمّ إلى القاموس قبل أن يقرأه المحرك
+  function mergeDict(D, adds) {
+    if (!D || !adds) return;
+    for (const k of ['words', 'names', 'terms', 'exceptions']) (adds[k] || []).forEach((x) => { (D[k] = D[k] || []).push(x); });
+  }
+
+  window.Tajdid = { sb, URL, KEY, TOOLS, current, adminCall, requireTool, getSettings, setSetting, loadScripts, mergeDict };
 })();
