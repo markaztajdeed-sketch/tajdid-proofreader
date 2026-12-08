@@ -702,8 +702,13 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   const showChars = s => esc(s).replace(//g, '<sup class="fn" contenteditable="false">●</sup>').replace(/￼/g, '<span class="ob" contenteditable="false">▢</span>');
   const vis = s => /^[  ]+$/.test(s) ? s.replace(/./g, '␣') : showChars(s);
 
+  // نسخة الموقع (إدارة التدقيق): الحساب من الموقع، والإعدادات المشتركة على الخادم
+  const SITE = window.TAJDID_SITE || null, SITE_KEYS = new Set(['off', 'auto', 'dictAdds', 'proposals']);
   const store = { get(k, d) { try { const v = localStorage.getItem('tajdid-' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('tajdid-' + k, JSON.stringify(v)); } catch (e) {} } };
+    set(k, v) { try { localStorage.setItem('tajdid-' + k, JSON.stringify(v)); } catch (e) {}
+      // في الموقع: القواعد المطفأة والتلقائية والقاموس المضاف والاقتراحات تُحفظ على الخادم للجميع
+      if (SITE && SITE_KEYS.has(k)) SITE.save(k, v).catch(e => toast(e.message || String(e)));
+    } };
   const st = { name: '', buf: null, sample: false, paras: [], byKey: new Map(), gid: 0, cat: 'all', show: 'pending', sel: null, undo: [], redo: [], editing: null, warnAt: 0,
     off: new Set(store.get('off', [])), autoSet: store.get('auto', {}), noHarakat: false, hideAcc: true };
   // the signed-in user; rule switches and the dictionary are set by the guide admin only
@@ -1795,7 +1800,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   const mine = r => !!me && r.owner === me.id;
   // the guide admin sees every proofreader's documents; a proofreader sees their own
   const canSee = r => mine(r) || isAdmin();
-  const userName = id => { const u = AC.users().find(x => x.id === id); return u ? (u.name || u.email) : 'مستخدم محذوف'; };
+  const userName = id => { if (SITE) return SITE.me.name; const u = AC.users().find(x => x.id === id); return u ? (u.name || u.email) : 'مستخدم محذوف'; };
   const n_ = x => x.toLocaleString('ar');
   async function hashPw(pw, salt) {
     try {
@@ -1874,9 +1879,9 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     AC.setUsers(users); signIn(u);
   });
   function applyMe() {
-    $('navAcctName').textContent = me.name || 'الحساب';
-    $('navAcct').title = 'الحساب: ' + (me.name || me.email);
-    $('navAdmin').hidden = !isAdmin();
+    $('navAcctName').textContent = SITE ? 'صفحة التدقيق' : (me.name || 'الحساب');
+    $('navAcct').title = SITE ? 'الرجوع إلى صفحة التدقيق' : 'الحساب: ' + (me.name || me.email);
+    $('navAdmin').hidden = !isAdmin() || !!SITE;
     const np = AC.props().filter(p => p.status === 'pending').length;
     $('navAdminN').hidden = !isAdmin() || !np; $('navAdminN').textContent = n_(np);
     $('dPropBtn').textContent = isAdmin() ? 'إضافة إلى القاموس' : 'اقترح إضافة';
@@ -2113,6 +2118,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   }
   $('nav').addEventListener('click', ev => {
     const a = ev.target.closest('a[data-view]'); if (!a) return;
+    if (SITE && a.dataset.view === 'acct') { ev.preventDefault(); location.href = '../index.html'; return; }
     if (a.dataset.view === 'editor' && !st.docId) { setView('docs'); say('افتح مستنداً من القائمة أولاً.'); return; }
     setView(a.dataset.view);
   });
@@ -2137,6 +2143,9 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     } catch (e) { setView('docs'); say('تعذّر تحميل المستندات: ' + (e && e.message || e), true); }
   }
   (() => {
+    if (SITE) {
+      signIn(SITE.me); return;
+    }
     const users = AC.users();
     if (!users.length) { showAuth('setup'); return; }
     const u = users.find(x => x.id === store.get('session', null));

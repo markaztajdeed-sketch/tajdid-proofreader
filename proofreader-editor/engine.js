@@ -126,15 +126,16 @@
   const noH = s => s.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/\s+/g, ' ').trim();
   const NAME_FULL = new Set(DICT.names.flatMap(n => [n.name, ...n.variants]).map(noH));
   const NAME_ONE = new Set([...NAME_FULL].filter(n => !n.includes(' ')));
+  // the text between the mark at i and its closing mark is a dictionary name (name-marks will drop the marks)
+  const CLOSE_OF = { '(': ')', '«': '»', '“': '”"', '"': '"' };
+  const markedName = (text, i) => { const c = CLOSE_OF[text[i]]; if (!c) return false;
+    let j = i + 1; while (j < text.length && j - i < 60 && !c.includes(text[j])) j++;
+    return j < text.length && c.includes(text[j]) && isName(text.slice(i + 1, j)); };
   const isName = s => { const t = noH(s); return !!t && (NAME_FULL.has(t) || t.split(' ').every(w => NAME_ONE.has(w))); };
   // words always written with dotted ي (Egyptian-style dotless forms seen in submitted texts)
   const SAYING = /(?:^|[\s(«])[وف]?ب?(?:قال|قالت|قالا|قالوا|يقول|تقول|يقولون|نقول|أقول|قول|قوله|قولها|قولهم|يقال|قيل)[\s\u00A0]*:?[\s\u00A0]*$/;
   const THAT = /(?:^|[\s(«])[وف]?بأن\u0651?[\s\u00A0]*$/;
   const YA_FIXED = new Map([['فى', 'في'], ['التى', 'التي'], ['الذى', 'الذي'], ['هى', 'هي'], ['اللتى', 'اللتي'], ['اللذى', 'اللذي']]);
-  // words that legitimately end in ى and also exist with ي: never switch them on document evidence
-  const YA_STOP = new Set(['على', 'إلى', 'حتى', 'متى', 'لدى', 'سوى', 'مصطفى', 'موسى', 'عيسى', 'يحيى', 'مستشفى', 'المعنى', 'معنى', 'مبنى', 'المبنى', 'أولى', 'الأولى', 'أخرى', 'الأخرى', 'كبرى', 'الكبرى', 'صغرى', 'الصغرى', 'أدنى', 'الأدنى', 'أعلى', 'الأعلى', 'مستوى', 'المستوى', 'فتوى', 'الفتوى', 'دعوى', 'الدعوى', 'تقوى', 'التقوى', 'هدى', 'الهدى', 'رأى', 'سعى', 'بقى', 'مضى', 'جرى', 'أتى', 'رمى', 'بنى', 'نفى', 'قضى', 'أبى', 'ألقى', 'تلقى', 'يرى', 'نرى', 'ترى', 'أرى', 'يبقى', 'يسعى', 'تسعى', 'نسعى', 'يتبنى', 'يحظى', 'تحظى', 'يلقى', 'يتلقى', 'ملقى', 'الموسيقى', 'موسيقى', 'الفوضى', 'فوضى', 'ذكرى', 'الذكرى', 'بشرى', 'دنيا', 'الدنيا', 'قصوى', 'القصوى', 'شتى', 'أنثى', 'الأنثى', 'منتهى', 'مقتضى', 'بمقتضى', 'مدى', 'المدى', 'صدى', 'الصدى', 'لدى', 'أقصى', 'الأقصى', 'أسمى', 'الأسمى', 'أبقى', 'أحرى', 'أولى', 'أدى', 'أعطى', 'سمى', 'تبنى', 'تجلى', 'يتجلى', 'تخلى', 'يتخلى', 'تعدى', 'يتعدى', 'تبقى', 'نبقى', 'ارتقى', 'يرتقى', 'التقى', 'انتهى', 'اقتضى', 'استثنى', 'تمنى', 'يتمنى', 'تلقى', 'تولى', 'يتولى', 'تسنى', 'يتسنى', 'تحرى', 'أحيا', 'مرمى', 'المرمى', 'منحى', 'المنحى', 'ملتقى', 'الملتقى', 'منتدى', 'المنتدى', 'مسعى', 'المسعى', 'مغزى', 'المغزى', 'مقهى', 'مجرى', 'المجرى', 'مأوى', 'المأوى', 'مرعى', 'جدوى', 'الجدوى', 'شكوى', 'الشكوى', 'نجوى', 'رؤيا',
-    // feminine elatives (فُعلى): السفلى not السفلي
-    'السفلى', 'سفلى', 'الوسطى', 'وسطى', 'العظمى', 'عظمى', 'الحسنى', 'حسنى', 'الفضلى', 'فضلى', 'المثلى', 'مثلى', 'اليسرى', 'يسرى', 'اليمنى', 'يمنى', 'القربى', 'قربى', 'الجلى', 'الرجعى', 'الطولى']);
 
   // كلمات تُكتب بالياء خطأً وصوابها الألف المقصورة، ولا تلتبس بغيرها (قرار بشار 16/11/2026)
   const YA_REV = new Map([['حتي', 'حتى']]);
@@ -472,10 +473,11 @@
           if (c === ')' || c === '»' || c === '”' || (c === '"' && (closers.has(i + 1) || lastQuote))) {
             // قرار بشار (16/11/2026، المقال الثاني): رقم الهامش بعد العلامة يسبق النقطة: عليها."¹ ← عليها"¹.
             let k = i + 2; while (text[k] === FN) k++;
-            out.push({ start: i, end: i + 1, repl: '' }, { start: k, end: k, repl: re('[{L}]').test(text[k] || '') ? '. ' : '.' });
+            // each move is its own group, so one move that touches a verse does not cancel the others in the paragraph
+            out.push({ group: [{ start: i, end: i + 1, repl: '' }, { start: k, end: k, repl: re('[{L}]').test(text[k] || '') ? '. ' : '.' }] });
           }
         }
-        return out.length ? [{ group: out }] : [];
+        return out;
       } },
     { id: 'aw-quote', auto: true, no: 18, name: 'عبارة "أو (...)"', why: 'لا تُوضع علامات التنصيص حول عبارة مثل أو (متحدة).',
       find: simple(/"(أو \([^)"]{1,60}\))"/g, m => m[1]) },
@@ -576,7 +578,12 @@
     { id: 'tatweel', auto: true, no: 24, name: 'الـ والباء والفاء مع الأجنبي والأقواس', why: 'تُكتب (الـ) و(بـ) و(فـ) بالمدّة للدلالة على الاتصال.',
       find: text => [
         ...simple(re('(?<![{LH}])(ال|وال|فال|بال|ب|ف|ك|ل)(?:ـ?[ \\u00A0]+|ـ(?![ \\u00A0])|(?=[A-Za-z]))(?=[A-Za-z])'), m => m[1] + 'ـ ')(text),
-        ...simple(re('(?<![{LH}])([فبلك])(?=[(«“])'), m => m[1] + 'ـ')(text),
+        ...simple(re('(?<![{LH}])([فبلك])(?=[(«“])'), m => markedName(m.input, m.index + 1) ? null : m[1] + 'ـ')(text),
+        // قرار بشار (25/11/2026، المقال الثامن): الحرف المنفصل بمسافة عن القوس أو علامة التنصيص يلتصق بها بالمدّة،
+        //  وكذلك الملتصق بعلامة التنصيص المستقيمة: بـ (الإيمان) ← بـ(الإيمان)، ل "علم الدلالة" ← لـ"علم الدلالة"
+        //  أما إذا كان ما بين العلامتين اسم علم في القاموس فتُحذف العلامتان (القاعدة 17) ويلتصق الحرف به: لـ «روسو» ← لروسو
+        ...simple(re('(?<![{LH}\u0640])([فبلك])\u0640?[ \u00A0]+(?=[(«“"][{L}])'), m => m[1] + (markedName(m.input, m.index + m[0].length) ? '' : 'ـ'))(text),
+        ...simple(re('(?<![{LH}\u0640])([فبلك])(?="[{L}])'), m => markedName(m.input, m.index + m[0].length) ? m[1] : m[1] + 'ـ')(text),
         // قرار بشار (24/11/2026، المقال السابع): المدّة للكلمة الأجنبية والقوس فقط؛ قبل الكلمة العربية يلتصق الحرف بها: لـ توماس ← لتوماس
         ...simple(re('(?<![{LH}\u0640])([وف]?[بلفك])\u0640+[ \\u00A0]+(?=[{L}])'), m => m[1])(text)
       ] },
@@ -603,8 +610,7 @@
         ...simple(/(?<![\u0621-\u064A])(?:مرجع سابق|المرجع السابق|المصدر السابق)(?![\u0621-\u064A])/g, () => 'مصدر سابق')(text),
         ...simple(/(?<=المصدر نفسه|نفس المصدر|المرجع نفسه|مصدر سابق|مرجع سابق)[ \u00A0]*[,،]?[ \u00A0]*(?=ص\s*[0-9\u0660-\u0669\u06F0-\u06F9])/g, () => '، ')(text)
       ] },
-    { id: 'unzur', auto: true, no: 29, name: '(انظر) في الهوامش', scope: 'notes', why: 'تُكتب الإحالة في الهوامش بـ(انظر) لا (ينظر)، كما يفعل المدققون (قرار بشار، 18/11/2026).',
-      find: simple(re('(?<![{LH}])([وف]?)يُ?نظر(?![{LH}])'), m => m[1] + 'انظر') },
+    // (ينظر) ← (انظر) في الهوامش نُقلت إلى الذكاء الاصطناعي (قرار بشار، 25/11/2026): المحرك لا يميّز الإحالة من الجملة العادية (التي يُنظر إليها).
     { id: 'fn-space', auto: true, no: 29, name: 'موضع رقم الهامش', why: 'يلتصق رقم الهامش بالكلمة التي قبله دون مسافة، ويأتي قبل النقطة.',
       find: text => {
         // «الخاصة ¹أو»: the space goes from before the mark to after it, so the next word is not glued to it
@@ -619,18 +625,15 @@
         while ((m = rx.exec(text))) out.push({ group: [{ start: m.index, end: m.index + 1, repl: '' }, { start: m.index + m[0].length, end: m.index + m[0].length, repl: '.' }] });
         return out;
       } },
-    { id: 'ya-dots', auto: true, no: 0, label: 'الياء المنقوطة', name: 'الياء في آخر الكلمة', word: true, why: 'تُكتب الياء منقوطة (في، التي، الأخلاقي)، ولا تُكتب ألفاً مقصورة إلا في الكلمات التي آخرها ألف.',
+    { id: 'ya-dots', auto: true, no: 0, label: 'الياء المنقوطة', name: 'الياء في آخر الكلمة', word: true, why: 'تُكتب الياء منقوطة في: في، التي، الذي، هي، اللتي، اللذي. ولا يصحّح المحرك غيرها، لأنّ كلمات كثيرة آخرها ألف مقصورة فعلاً (البشرى، الذكرى).',
       find: (text, ctx) => {
         const out = [];
         const rx = re('(?<![{LH}])([وفبلك]?)([{L}]+ى)(?![{LH}])', 'g');
         let m;
         while ((m = rx.exec(text))) {
           const w = m[2], s = m.index + m[1].length;
-          let fix = YA_FIXED.get(w);
-          if (!fix && ctx.lexicon && w.length >= 5 && !YA_STOP.has(w)) {
-            const alt = w.slice(0, -1) + 'ي';
-            if ((ctx.lexicon.get(alt) || 0) >= 2 && (ctx.lexicon.get(alt) || 0) >= (ctx.lexicon.get(w) || 0)) fix = alt;
-          }
+          // قرار بشار (8/12/2026): لا تخمين في آخر الكلمة (أخطأ في «البشرى ← البشري»)، فلا تُصحَّح إلا الكلمات الست المضمونة
+          const fix = YA_FIXED.get(w);
           if (fix) out.push({ start: s, end: s + w.length, repl: fix });
         }
         out.push(...simple(re('(?<![{LH}])([وف]?)(' + [...YA_REV.keys()].join('|') + ')(?![{LH}])', 'g'), m => m[1] + YA_REV.get(m[2]))(text));
@@ -657,6 +660,15 @@
           const st = [];
           for (let i = 0; i < text.length; i++) { if (text[i] === o) st.push(i); else if (text[i] === c && st.length) pairs.push([st.pop(), i, o]); }
         }
+        // قرار بشار (25/11/2026، المقال الثامن): علامة مبرومة في أولها ومستقيمة في آخرها زوج واحد: “السياق التداولي" ← (السياق التداولي)،
+        //  وعلامتا التنصيص المفردتان حول كلمة أو عبارة قصيرة: 'التقوى' ← (التقوى)
+        const usedS = new Set(ctx.straightPairs.flat()), usedC = new Set(curlyAll(text).flat());
+        for (const m of text.matchAll(re('[“”](?=[{L}])[^"“”«»\\n]{1,80}?[{LH}]"(?![{L}])', 'g'))) {
+          const a = m.index, b = a + m[0].length - 1;
+          if (!usedC.has(a) && !usedS.has(b)) pairs.push([a, b, '“']);
+        }
+        for (const m of text.matchAll(re("(?<![{LH}A-Za-z'])'(?=[{L}])[^'\"\\n]{1,60}?[{LH}]'(?![{LH}A-Za-z'])", 'g')))
+          if (m[0].slice(1, -1).trim().split(/\s+/).length <= 4) pairs.push([m.index, m.index + m[0].length - 1, "'"]);
         for (const [a, b, kind] of pairs) {
           const inner = text.slice(a + 1, b).trim();
           // «People of the Cave» in an English paragraph (the abstract), or an English quotation of five words or more: the centre
@@ -671,7 +683,7 @@
           // نقاط الحذف تفصل بين كلمتين: «أنا أفكر...إذن أنا موجود» خمس كلمات
           const words = inner.replace(/(?<=\S)[.…]+(?=\S)/g, ' ').split(/\s+/).length;
           const [op, cl] = words <= 4 ? ['(', ')'] : ['"', '"'];
-          if (kind === '"' && op === '"') continue;
+          if ((kind === '"' || kind === "'") && op === '"') continue;
           out.push({ group: [{ start: a, end: a + 1, repl: op }, { start: b, end: b + 1, repl: cl }] });
         }
         return out;
@@ -721,7 +733,7 @@
 
   const CAT = { punct: ['quote-curly', 'sp-latin', 'sp-before', 'sp-after', 'br-flip', 'br-inner', 'dash-list', 'dash-start', 'dot-extra', 'dash-tatweel', 'dash-pair', 'dash-num', 'dash-short', 'dash-head', 'slash', 'sp-double', 'semicolon', 'dot-out', 'aw-quote', 'fn-space', 'ellipsis', 'comma-double', 'tatweel-end'],
     spell: ['hamza-wasl', 'waw-space', 'sun-shadda', 'nisba-shadda', 'tanween', 'ma-la', 'ma-shadda', 'tatweel', 'words', 'ya-dots', 'inna', 'shadda-sure', 'shadda-common'],
-    conv: ['year-paren', 'year-mark', 'title-d', 'months', 'page', 'abbr', 'ibid', 'unzur', 'quote-type', 'title-ad', 'name-marks', 'names'] };
+    conv: ['year-paren', 'year-mark', 'title-d', 'months', 'page', 'abbr', 'ibid', 'quote-type', 'title-ad', 'name-marks', 'names'] };
   for (const [c, ids] of Object.entries(CAT)) ids.forEach(id => { const r = RULES.find(x => x.id === id); if (r) r.cat = c; });
 
   // ---------------------------------------------------------------- helpers
@@ -752,9 +764,16 @@
   function pairRanges(text) {
     const straight = [];
     let open = -1;
-    for (let i = 0; i < text.length; i++) if (text[i] === '"') { if (open < 0) open = i; else { straight.push([open, i]); open = -1; } }
-    const ranges = straight.map(p => [p[0], p[1]]);
     const unbalanced = [];
+    // with an odd number of marks, a mark shaped like a closing one (a word before it, a colon or comma after it) that would open a
+    //  pair as the paragraph's first mark is the stray one: ـ توشيهيكو إيزوتسو": ولد … بجامعة "كيو" (otherwise every later pair is read inside out)
+    const odd = (text.match(/"/g) || []).length % 2 === 1;
+    let stray = -1;
+    for (let i = 0; i < text.length; i++) if (text[i] === '"') {
+      if (open < 0 && odd && stray < 0 && !straight.length && !/[“”«]/.test(text.slice(0, i)) && QL.test(text[i - 1] || '') && /[:،,.؛)]/.test(text[i + 1] || '')) { stray = i; unbalanced.push('"'); continue; }
+      if (open < 0) open = i; else { straight.push([open, i]); open = -1; }
+    }
+    const ranges = straight.map(p => [p[0], p[1]]);
     if (open >= 0) unbalanced.push('"');
     // curly marks pair by the side they stick to, since authors type them either way round (see curlyAll)
     const cp = curlyAll(text), inCp = new Set(cp.flat());
@@ -778,17 +797,27 @@
     // Verses written before the ornate brackets were used: {…} and ((…)) hold Quran text, and so does a quotation
     // that follows «تعالى» (or «عزّ وجلّ»...) or is followed by a sura citation such as (البقرة: 5) or [النساء: 95].
     const AR = /[ء-ي]/;
-    const brace = [];
+    const brace = [], braced = [];
     for (let i = 0; i < text.length; i++) {
       if (text[i] === '{') brace.push(i);
-      else if (text[i] === '}' && brace.length) { const a = brace.pop(); if (AR.test(text.slice(a, i))) quran.push([a, i]); }
+      else if (text[i] === '}' && brace.length) { const a = brace.pop(); if (AR.test(text.slice(a, i))) braced.push([a, i]); }
     }
     // in right-to-left Word text the braces are often typed the other way round: }قُلْ مَا كُنتُ بِدْعًا{
-    const rbrace = [];
+    const rbrace = [], rbraced = [];
     for (let i = 0; i < text.length; i++) {
       if (text[i] === '}') rbrace.push(i);
-      else if (text[i] === '{' && rbrace.length) { const a = rbrace.pop(); if (AR.test(text.slice(a, i))) quran.push([a, i]); }
+      else if (text[i] === '{' && rbrace.length) { const a = rbrace.pop(); if (AR.test(text.slice(a, i))) rbraced.push([a, i]); }
     }
+    // a paragraph can hold both ways round, and then the prose between two verses also looks like a pair:
+    //  {…فَانْتَهُوا} (الحشر/7) التي … {مَا أَفَاءَ…}. Of two pairs that share a brace, the verse is the one glued to its braces, then the more vocalised
+    const marks = ([a, b]) => { const t = text.slice(a + 1, b), l = (t.match(/[\u0621-\u064A]/g) || []).length; return l ? (t.match(/[\u064B-\u0652]/g) || []).length / l : 0; };
+    const shares = (x, y) => x[0] === y[0] || x[0] === y[1] || x[1] === y[0] || x[1] === y[1];
+    //  A verse sticks to its braces (}وقومك…للمتقين{), so the pair glued on more sides wins first
+    const L1 = /[\u0621-\u064A\u064B-\u0652\u0670\u0671]/;
+    const glue = ([a, b]) => (L1.test(text[a + 1] || '') ? 1 : 0) + (L1.test(text[b - 1] || '') ? 1 : 0);
+    const better = (x, y) => glue(x) !== glue(y) ? glue(x) > glue(y) : marks(x) > marks(y);
+    for (const p of braced) if (!rbraced.some(r => shares(p, r) && better(r, p))) quran.push(p);
+    for (const r of rbraced) if (!braced.some(p => shares(p, r) && !better(r, p))) quran.push(r);
     const INTRO_RE = /(تعالى|تعالي|عز ?و ?جل|جل ?و ?علا|سبحانه)\s*[:：]?\s*$/;
     const INTRO = { test: t => INTRO_RE.test(t.replace(/[ً-ْٰ]/g, '')) };
     const CITE = /^\s*[،,]?\s*[\(\[]\s*(سورة\s*)?[ء-يً-ْٰٱ ]{2,30}\s*[0-9٠-٩]*\s*[:،,/-]\s*(الآية|الآيات|آية|الآيتان)?\s*[0-9٠-٩]/;
@@ -951,7 +980,7 @@
     ctx.warnings.push(...warnings);
     groups.forEach(g => ctx.changes.push({ where: ctx.where, rule: g.rule, before: g.before, after: g.after }));
     const edits = groups.flatMap(g => g.edits);
-    if (edits.length) rebuild(p, rp.segs, rp.text, edits, ctx);
+    if (edits.length) rebuild(p, rp.segs, rp.text, edits, ctx); else markNeutralRuns(p, rp.segs, rp.text);
   }
 
   // Character diff (trimmed common prefix/suffix, then LCS on the middle) -> edits on `a`
@@ -1030,7 +1059,7 @@
       const rp = readParagraph(p);
       if (!rp) return;
       const edits = decide(key, rp.text);
-      if (!edits || !edits.length) return;
+      if (!edits || !edits.length) { markNeutralRuns(p, rp.segs, rp.text); return; }
       let n = p.parentNode;
       while (n && n.nodeType === 1 && !isW(n, 'footnote') && !isW(n, 'endnote')) n = n.parentNode;
       ctx.inNote = n && n.nodeType === 1 ? n.localName + ':' + n.getAttributeNS(W, 'id') : null;
@@ -1069,6 +1098,76 @@
     return { pre: (a > 0 ? '…' : '') + text.slice(a, lo), mid: text.slice(lo, hi), post: text.slice(hi, b) + (b < text.length ? '…' : '') };
   }
 
+  // ملاحظة بشار (25/11/2026، المقال الثامن): علامة الترقيم أو القوس أو المسافة بين كلام عربي تُكتب في مقطع يميني (w:rtl)، وإلا
+  //  عرضها وورد في الجهة الخطأ أو قلب القوس: «(أسرار اللسان العربي.²⁸(» و«النزول :يعتمد». علامة التنصيص (") في مقطع يساري
+  //  لا يظهر فيها الخلل لأنها متناظرة، فإذا صارت قوساً أو نُقلت النقطة بعدها ظهر. وكثير من المؤلفين يكتبون (: ") بلوحة إنجليزية
+  const STRONG_CH = /[A-Za-z\u00C0-\u024F\u0621-\u064A\u0671-\u06D3]/, LATIN_CH = /[A-Za-z\u00C0-\u024F]/;
+  const NEUTRAL_RUN = /^[\s"'“”«»()\[\]{}.,،؛;:!?؟\-–—…\/*]+$/;
+  const strongNear = (text, from, step) => { for (let k = from; k >= 0 && k < text.length; k += step) if (STRONG_CH.test(text[k])) return text[k]; return ''; };
+  // Arabic before the piece, and Arabic or nothing after it (an inserted piece only needs Arabic before it)
+  const arabicSides = (text, i, j, both) => { const b = strongNear(text, i - 1, -1), f = strongNear(text, j, 1);
+    if (!b && !both) return !!f && !LATIN_CH.test(f);
+    return !!b && !LATIN_CH.test(b) && (!both || !LATIN_CH.test(f)); };
+  const RPR_AFTER_RTL = ['cs', 'em', 'lang', 'eastAsianLayout', 'specVanish', 'oMath'];
+  const isRtl = rPr => { const t = rPr && kids(rPr).find(c => isW(c, 'rtl')); return !!t && !/^(0|false|off)$/.test(t.getAttributeNS(W, 'val') || ''); };
+  function putRtl(doc, r) {
+    const old = kids(r).find(c => isW(c, 'rtl'));
+    if (old) { old.removeAttributeNS(W, 'val'); return r; }
+    const before = kids(r).find(c => c.namespaceURI !== W || RPR_AFTER_RTL.some(n => isW(c, n)));
+    r.insertBefore(doc.createElementNS(W, 'w:rtl'), before || null);
+    return r;
+  }
+  // rPr for a piece of text: a copy marked right-to-left when the piece is punctuation (or, if inserted, anything not Latin) in Arabic
+  function withRtl(doc, rPr, str, text, i, j, neutralOnly) {
+    if (isRtl(rPr) || LATIN_CH.test(str) || (neutralOnly && !NEUTRAL_RUN.test(str)) || !arabicSides(text, i, j, neutralOnly)) return rPr;
+    return putRtl(doc, rPr ? rPr.cloneNode(true) : doc.createElementNS(W, 'w:rPr'));
+  }
+  // the same for a paragraph the engine does not rewrite: mark its punctuation-only runs in place
+  function markNeutralRuns(p, segs, text) {
+    const doc = p.ownerDocument;
+    for (const s of segs) {
+      if (s.kind !== 'text' || !s.text.length || !NEUTRAL_RUN.test(s.text)) continue;
+      const rPr = kids(s.node).find(c => isW(c, 'rPr'));
+      if (isRtl(rPr) || !arabicSides(text, s.start, s.start + s.text.length, true)) continue;
+      if (rPr) putRtl(doc, rPr); else s.node.insertBefore(putRtl(doc, doc.createElementNS(W, 'w:rPr')), s.node.firstChild);
+    }
+  }
+
+  // قرار بشار (8/12/2026): كل التعديلات والتعليقات في وورد باسم «الذكاء الاصطناعي»
+  const REVISION_AUTHOR = 'الذكاء الاصطناعي';
+  // قرار بشار (8/12/2026): في نسخة تتبّع التغييرات تُشطب الكلمة القديمة كاملةً وتأتي الجديدة كاملةً بجانبها (~~اعزائي~~ أعزائي)،
+  //  لا الحرف المتغيّر وحده، فالمدقق لا يعرف كيف كانت الكلمة وكيف صارت، والشدّة المضافة وحدها لا تكاد تُرى. الكلمة هنا كل ما بين
+  //  مسافتين، بما يلتصق بها من علامات ترقيم وأقواس. تعديل المسافات وحدها (حذف مسافة زائدة أو إضافة مسافة) يبقى كما هو،
+  //  إلا إذا وقع داخل كلمة فيها تعديل آخر فيُضمّ إليه. والكلمة لا تمتد عبر رقم هامش أو حقل أو صورة
+  function wholeWords(segs, text, edits) {
+    if (!edits.length) return edits;
+    const plain = new Array(text.length).fill(false);
+    for (const s of segs) if (s.kind === 'text') for (let k = s.start; k < s.start + s.text.length; k++) plain[k] = true;
+    const ws = c => /\s/.test(c);
+    const wsOnly = e => !/\S/.test(e.repl + text.slice(e.start, e.end));
+    const items = edits.map(e => {
+      if (wsOnly(e)) return { lo: e.start, hi: e.end, list: [e], ws: true };
+      let lo = e.start, hi = e.end;
+      while (lo > 0 && plain[lo - 1] && !ws(text[lo - 1])) lo--;
+      while (hi < text.length && plain[hi] && !ws(text[hi])) hi++;
+      return { lo, hi, list: [e], ws: false };
+    }).sort((a, b) => a.lo - b.lo || a.hi - b.hi);
+    const out = [];
+    for (const it of items) {
+      const cur = out[out.length - 1];
+      if (cur && (it.lo < cur.hi || (it.lo === cur.hi && it.hi === it.lo && !it.ws && !cur.ws && cur.lo === cur.hi))) {
+        cur.hi = Math.max(cur.hi, it.hi); cur.list.push(...it.list); cur.ws = cur.ws && it.ws;
+      } else out.push(it);
+    }
+    return out.map(c => {
+      if (c.list.length === 1 && (c.ws || (c.lo === c.list[0].start && c.hi === c.list[0].end))) return c.list[0];
+      const shifted = c.list.map(e => Object.assign({}, e, { start: e.start - c.lo, end: e.end - c.lo }));
+      const repl = applyEdits(text.slice(c.lo, c.hi), shifted);
+      const main = c.list.find(e => !wsOnly(e)) || c.list[0];
+      const notes = [...new Set(c.list.flatMap(e => e.notes || [e.note]).filter(Boolean))];
+      return Object.assign({}, main, { start: c.lo, end: c.hi, repl, notes });
+    });
+  }
   // ---------------------------------------------------------------- XML rebuild
   function rebuild(p, segs, text, edits, ctx) {
     const doc = p.ownerDocument;
@@ -1085,6 +1184,7 @@
       }
       return e;
     });
+    if (!ctx.opts.clean) edits = wholeWords(segs, text, edits);
     const delAt = new Array(text.length).fill(null);
     const insAt = new Map();
     for (const e of edits) {
@@ -1108,7 +1208,8 @@
     const mark = (kind, rule) => {
       const m = el(kind);
       m.setAttributeNS(W, 'w:id', String(ctx.nextId++));
-      m.setAttributeNS(W, 'w:author', rule.author || ((rule.no ? 'قاعدة ' + rule.no : rule.label || 'قائمة الكلمات') + ': ' + rule.name));
+      // قرار بشار (8/12/2026): مؤلف واحد (REVISION_AUTHOR) لكل التعديلات، فيعرضها وورد بلون واحد (الأحمر عادةً). اسم القاعدة وشرحها في التعليق
+      m.setAttributeNS(W, 'w:author', REVISION_AUTHOR);
       m.setAttributeNS(W, 'w:date', ctx.date);
       return m;
     };
@@ -1121,13 +1222,16 @@
       r.appendChild(t);
       return r;
     };
+    const rtlPr = (rPr, e) => withRtl(doc, rPr, e.repl, text, e.start, e.start + e.repl.length, false);
     const insNodes = (rPr, list) => list.map(e => {
-      if (ctx.opts.clean) return run(rPr, e.repl, 't');
-      const m = mark('ins', e.rule); m.appendChild(run(rPr, e.repl, 't')); note(e, m); return m;
+      const pr = rtlPr(rPr, e);
+      if (ctx.opts.clean) return run(pr, e.repl, 't');
+      const m = mark('ins', e.rule); m.appendChild(run(pr, e.repl, 't')); note(e, m); return m;
     });
     // nodes of each commented correction, so the comment can span them once the paragraph is rebuilt
     const noted = new Map();
-    const note = (e, n) => { if (e.note && ctx.comments) { if (!noted.has(e.note)) noted.set(e.note, []); noted.get(e.note).push(n); } };
+    const note = (e, n) => { if (!ctx.comments) return;
+      for (const k of e.notes || [e.note]) if (k) { if (!noted.has(k)) noted.set(k, []); noted.get(k).push(n); } };
     const rPrOf = seg => seg && kids(seg.node).find(c => isW(c, 'rPr'));
     let prevText = null;
     for (const seg of segs) {
@@ -1154,7 +1258,7 @@
         let j = i + 1;
         while (j < end && delAt[j] === de && !mine(j)) j++;
         const str = text.slice(i, j);
-        if (de === null) nodes.push(run(rPr, str, 't'));
+        if (de === null) nodes.push(run(withRtl(doc, rPr, str, text, i, j, true), str, 't'));
         else if (!ctx.opts.clean) { const m = mark('del', de.rule); m.appendChild(run(rPr, str, 'delText')); note(de, m); nodes.push(m); }
         if (after.length) nodes.push(...insNodes(rPr, after));
         i = j;
@@ -1208,7 +1312,7 @@
     const doc = cm.doc, el = n => doc.createElementNS(W, 'w:' + n);
     for (const [id, txt] of cm.list) {
       const c = el('comment');
-      c.setAttributeNS(W, 'w:id', id); c.setAttributeNS(W, 'w:author', 'التدقيق اللغوي'); c.setAttributeNS(W, 'w:date', date); c.setAttributeNS(W, 'w:initials', 'ت');
+      c.setAttributeNS(W, 'w:id', id); c.setAttributeNS(W, 'w:author', REVISION_AUTHOR); c.setAttributeNS(W, 'w:date', date); c.setAttributeNS(W, 'w:initials', 'ذ');
       txt.split('\n').forEach(line => {
         const p = el('p'), pPr = el('pPr'), r = el('r'), rPr = el('rPr'), t = el('t');
         pPr.appendChild(el('bidi')); p.appendChild(pPr);

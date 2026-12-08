@@ -1,0 +1,31 @@
+/* صفحة التدقيق: الرفع، والتقدّم، والملخص، وقائمة المستندات */
+h2 { font-size: 18px; margin: 0; color: var(--brand); }
+h3 { font-size: 15px; margin: 22px 0 10px; color: var(--brand); }
+.drop { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 34px 20px; border: 2px dashed var(--line); cursor: pointer; margin-bottom: 18px; font-weight: 400; transition: border-color .15s, background .15s; }
+.drop:hover, .drop.over { border-color: var(--accent); background: var(--sunken); }
+.drop svg { width: 38px; height: 38px; stroke: var(--accent); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.drop b { font-size: 17px; color: var(--brand); }
+.run { margin-bottom: 18px; border-color: var(--accent); }
+.run-head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.steps { display: flex; gap: 8px; margin-bottom: 10px; }
+.steps span { font-size: 12.5px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.steps span.now { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.steps span.done { border-color: var(--good); color: var(--good); }
+.bar-out { height: 8px; background: var(--sunken); border-radius: 99px; overflow: hidden; }
+.bar-in { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+.run p { margin: 8px 0 0; }
+.warn { color: var(--warn); }
+#err { margin: 0 0 14px; }
+.sum { margin-bottom: 22px; }
+.sum-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.stats { display: flex; gap: 26px; flex-wrap: wrap; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.stats b { display: block; font-size: 21px; color: var(--brand); }
+.sum-note { margin: 12px 0 0; }
+table.list { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); }
+.list th, .list td { padding: 8px 10px; text-align: start; border-bottom: 1px solid var(--line); vertical-align: top; }
+.list th { background: var(--sunken); font-weight: 600; font-size: 13px; color: var(--muted); }
+.list td.ex { color: var(--muted); font-size: 13px; }
+.list del { color: var(--bad); }
+.list ins { color: var(--good); text-decoration: none; font-weight: 600; }
+.docs td { vertical-align: middle; }
+ul.style { margin: 0; padding-inline-start: 20px; line-height: 1.8; }

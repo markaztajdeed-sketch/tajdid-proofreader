@@ -1150,15 +1150,16 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   const noH = s => s.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/\s+/g, ' ').trim();
   const NAME_FULL = new Set(DICT.names.flatMap(n => [n.name, ...n.variants]).map(noH));
   const NAME_ONE = new Set([...NAME_FULL].filter(n => !n.includes(' ')));
+  // the text between the mark at i and its closing mark is a dictionary name (name-marks will drop the marks)
+  const CLOSE_OF = { '(': ')', '«': '»', '“': '”"', '"': '"' };
+  const markedName = (text, i) => { const c = CLOSE_OF[text[i]]; if (!c) return false;
+    let j = i + 1; while (j < text.length && j - i < 60 && !c.includes(text[j])) j++;
+    return j < text.length && c.includes(text[j]) && isName(text.slice(i + 1, j)); };
   const isName = s => { const t = noH(s); return !!t && (NAME_FULL.has(t) || t.split(' ').every(w => NAME_ONE.has(w))); };
   // words always written with dotted ي (Egyptian-style dotless forms seen in submitted texts)
   const SAYING = /(?:^|[\s(«])[وف]?ب?(?:قال|قالت|قالا|قالوا|يقول|تقول|يقولون|نقول|أقول|قول|قوله|قولها|قولهم|يقال|قيل)[\s\u00A0]*:?[\s\u00A0]*$/;
   const THAT = /(?:^|[\s(«])[وف]?بأن\u0651?[\s\u00A0]*$/;
   const YA_FIXED = new Map([['فى', 'في'], ['التى', 'التي'], ['الذى', 'الذي'], ['هى', 'هي'], ['اللتى', 'اللتي'], ['اللذى', 'اللذي']]);
-  // words that legitimately end in ى and also exist with ي: never switch them on document evidence
-  const YA_STOP = new Set(['على', 'إلى', 'حتى', 'متى', 'لدى', 'سوى', 'مصطفى', 'موسى', 'عيسى', 'يحيى', 'مستشفى', 'المعنى', 'معنى', 'مبنى', 'المبنى', 'أولى', 'الأولى', 'أخرى', 'الأخرى', 'كبرى', 'الكبرى', 'صغرى', 'الصغرى', 'أدنى', 'الأدنى', 'أعلى', 'الأعلى', 'مستوى', 'المستوى', 'فتوى', 'الفتوى', 'دعوى', 'الدعوى', 'تقوى', 'التقوى', 'هدى', 'الهدى', 'رأى', 'سعى', 'بقى', 'مضى', 'جرى', 'أتى', 'رمى', 'بنى', 'نفى', 'قضى', 'أبى', 'ألقى', 'تلقى', 'يرى', 'نرى', 'ترى', 'أرى', 'يبقى', 'يسعى', 'تسعى', 'نسعى', 'يتبنى', 'يحظى', 'تحظى', 'يلقى', 'يتلقى', 'ملقى', 'الموسيقى', 'موسيقى', 'الفوضى', 'فوضى', 'ذكرى', 'الذكرى', 'بشرى', 'دنيا', 'الدنيا', 'قصوى', 'القصوى', 'شتى', 'أنثى', 'الأنثى', 'منتهى', 'مقتضى', 'بمقتضى', 'مدى', 'المدى', 'صدى', 'الصدى', 'لدى', 'أقصى', 'الأقصى', 'أسمى', 'الأسمى', 'أبقى', 'أحرى', 'أولى', 'أدى', 'أعطى', 'سمى', 'تبنى', 'تجلى', 'يتجلى', 'تخلى', 'يتخلى', 'تعدى', 'يتعدى', 'تبقى', 'نبقى', 'ارتقى', 'يرتقى', 'التقى', 'انتهى', 'اقتضى', 'استثنى', 'تمنى', 'يتمنى', 'تلقى', 'تولى', 'يتولى', 'تسنى', 'يتسنى', 'تحرى', 'أحيا', 'مرمى', 'المرمى', 'منحى', 'المنحى', 'ملتقى', 'الملتقى', 'منتدى', 'المنتدى', 'مسعى', 'المسعى', 'مغزى', 'المغزى', 'مقهى', 'مجرى', 'المجرى', 'مأوى', 'المأوى', 'مرعى', 'جدوى', 'الجدوى', 'شكوى', 'الشكوى', 'نجوى', 'رؤيا',
-    // feminine elatives (فُعلى): السفلى not السفلي
-    'السفلى', 'سفلى', 'الوسطى', 'وسطى', 'العظمى', 'عظمى', 'الحسنى', 'حسنى', 'الفضلى', 'فضلى', 'المثلى', 'مثلى', 'اليسرى', 'يسرى', 'اليمنى', 'يمنى', 'القربى', 'قربى', 'الجلى', 'الرجعى', 'الطولى']);
 
   // كلمات تُكتب بالياء خطأً وصوابها الألف المقصورة، ولا تلتبس بغيرها (قرار بشار 16/11/2026)
   const YA_REV = new Map([['حتي', 'حتى']]);
@@ -1496,10 +1497,11 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
           if (c === ')' || c === '»' || c === '”' || (c === '"' && (closers.has(i + 1) || lastQuote))) {
             // قرار بشار (16/11/2026، المقال الثاني): رقم الهامش بعد العلامة يسبق النقطة: عليها."¹ ← عليها"¹.
             let k = i + 2; while (text[k] === FN) k++;
-            out.push({ start: i, end: i + 1, repl: '' }, { start: k, end: k, repl: re('[{L}]').test(text[k] || '') ? '. ' : '.' });
+            // each move is its own group, so one move that touches a verse does not cancel the others in the paragraph
+            out.push({ group: [{ start: i, end: i + 1, repl: '' }, { start: k, end: k, repl: re('[{L}]').test(text[k] || '') ? '. ' : '.' }] });
           }
         }
-        return out.length ? [{ group: out }] : [];
+        return out;
       } },
     { id: 'aw-quote', auto: true, no: 18, name: 'عبارة "أو (...)"', why: 'لا تُوضع علامات التنصيص حول عبارة مثل أو (متحدة).',
       find: simple(/"(أو \([^)"]{1,60}\))"/g, m => m[1]) },
@@ -1600,7 +1602,12 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     { id: 'tatweel', auto: true, no: 24, name: 'الـ والباء والفاء مع الأجنبي والأقواس', why: 'تُكتب (الـ) و(بـ) و(فـ) بالمدّة للدلالة على الاتصال.',
       find: text => [
         ...simple(re('(?<![{LH}])(ال|وال|فال|بال|ب|ف|ك|ل)(?:ـ?[ \\u00A0]+|ـ(?![ \\u00A0])|(?=[A-Za-z]))(?=[A-Za-z])'), m => m[1] + 'ـ ')(text),
-        ...simple(re('(?<![{LH}])([فبلك])(?=[(«“])'), m => m[1] + 'ـ')(text),
+        ...simple(re('(?<![{LH}])([فبلك])(?=[(«“])'), m => markedName(m.input, m.index + 1) ? null : m[1] + 'ـ')(text),
+        // قرار بشار (25/11/2026، المقال الثامن): الحرف المنفصل بمسافة عن القوس أو علامة التنصيص يلتصق بها بالمدّة،
+        //  وكذلك الملتصق بعلامة التنصيص المستقيمة: بـ (الإيمان) ← بـ(الإيمان)، ل "علم الدلالة" ← لـ"علم الدلالة"
+        //  أما إذا كان ما بين العلامتين اسم علم في القاموس فتُحذف العلامتان (القاعدة 17) ويلتصق الحرف به: لـ «روسو» ← لروسو
+        ...simple(re('(?<![{LH}\u0640])([فبلك])\u0640?[ \u00A0]+(?=[(«“"][{L}])'), m => m[1] + (markedName(m.input, m.index + m[0].length) ? '' : 'ـ'))(text),
+        ...simple(re('(?<![{LH}\u0640])([فبلك])(?="[{L}])'), m => markedName(m.input, m.index + m[0].length) ? m[1] : m[1] + 'ـ')(text),
         // قرار بشار (24/11/2026، المقال السابع): المدّة للكلمة الأجنبية والقوس فقط؛ قبل الكلمة العربية يلتصق الحرف بها: لـ توماس ← لتوماس
         ...simple(re('(?<![{LH}\u0640])([وف]?[بلفك])\u0640+[ \\u00A0]+(?=[{L}])'), m => m[1])(text)
       ] },
@@ -1627,8 +1634,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
         ...simple(/(?<![\u0621-\u064A])(?:مرجع سابق|المرجع السابق|المصدر السابق)(?![\u0621-\u064A])/g, () => 'مصدر سابق')(text),
         ...simple(/(?<=المصدر نفسه|نفس المصدر|المرجع نفسه|مصدر سابق|مرجع سابق)[ \u00A0]*[,،]?[ \u00A0]*(?=ص\s*[0-9\u0660-\u0669\u06F0-\u06F9])/g, () => '، ')(text)
       ] },
-    { id: 'unzur', auto: true, no: 29, name: '(انظر) في الهوامش', scope: 'notes', why: 'تُكتب الإحالة في الهوامش بـ(انظر) لا (ينظر)، كما يفعل المدققون (قرار بشار، 18/11/2026).',
-      find: simple(re('(?<![{LH}])([وف]?)يُ?نظر(?![{LH}])'), m => m[1] + 'انظر') },
+    // (ينظر) ← (انظر) في الهوامش نُقلت إلى الذكاء الاصطناعي (قرار بشار، 25/11/2026): المحرك لا يميّز الإحالة من الجملة العادية (التي يُنظر إليها).
     { id: 'fn-space', auto: true, no: 29, name: 'موضع رقم الهامش', why: 'يلتصق رقم الهامش بالكلمة التي قبله دون مسافة، ويأتي قبل النقطة.',
       find: text => {
         // «الخاصة ¹أو»: the space goes from before the mark to after it, so the next word is not glued to it
@@ -1643,18 +1649,15 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
         while ((m = rx.exec(text))) out.push({ group: [{ start: m.index, end: m.index + 1, repl: '' }, { start: m.index + m[0].length, end: m.index + m[0].length, repl: '.' }] });
         return out;
       } },
-    { id: 'ya-dots', auto: true, no: 0, label: 'الياء المنقوطة', name: 'الياء في آخر الكلمة', word: true, why: 'تُكتب الياء منقوطة (في، التي، الأخلاقي)، ولا تُكتب ألفاً مقصورة إلا في الكلمات التي آخرها ألف.',
+    { id: 'ya-dots', auto: true, no: 0, label: 'الياء المنقوطة', name: 'الياء في آخر الكلمة', word: true, why: 'تُكتب الياء منقوطة في: في، التي، الذي، هي، اللتي، اللذي. ولا يصحّح المحرك غيرها، لأنّ كلمات كثيرة آخرها ألف مقصورة فعلاً (البشرى، الذكرى).',
       find: (text, ctx) => {
         const out = [];
         const rx = re('(?<![{LH}])([وفبلك]?)([{L}]+ى)(?![{LH}])', 'g');
         let m;
         while ((m = rx.exec(text))) {
           const w = m[2], s = m.index + m[1].length;
-          let fix = YA_FIXED.get(w);
-          if (!fix && ctx.lexicon && w.length >= 5 && !YA_STOP.has(w)) {
-            const alt = w.slice(0, -1) + 'ي';
-            if ((ctx.lexicon.get(alt) || 0) >= 2 && (ctx.lexicon.get(alt) || 0) >= (ctx.lexicon.get(w) || 0)) fix = alt;
-          }
+          // قرار بشار (8/12/2026): لا تخمين في آخر الكلمة (أخطأ في «البشرى ← البشري»)، فلا تُصحَّح إلا الكلمات الست المضمونة
+          const fix = YA_FIXED.get(w);
           if (fix) out.push({ start: s, end: s + w.length, repl: fix });
         }
         out.push(...simple(re('(?<![{LH}])([وف]?)(' + [...YA_REV.keys()].join('|') + ')(?![{LH}])', 'g'), m => m[1] + YA_REV.get(m[2]))(text));
@@ -1681,6 +1684,15 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
           const st = [];
           for (let i = 0; i < text.length; i++) { if (text[i] === o) st.push(i); else if (text[i] === c && st.length) pairs.push([st.pop(), i, o]); }
         }
+        // قرار بشار (25/11/2026، المقال الثامن): علامة مبرومة في أولها ومستقيمة في آخرها زوج واحد: “السياق التداولي" ← (السياق التداولي)،
+        //  وعلامتا التنصيص المفردتان حول كلمة أو عبارة قصيرة: 'التقوى' ← (التقوى)
+        const usedS = new Set(ctx.straightPairs.flat()), usedC = new Set(curlyAll(text).flat());
+        for (const m of text.matchAll(re('[“”](?=[{L}])[^"“”«»\\n]{1,80}?[{LH}]"(?![{L}])', 'g'))) {
+          const a = m.index, b = a + m[0].length - 1;
+          if (!usedC.has(a) && !usedS.has(b)) pairs.push([a, b, '“']);
+        }
+        for (const m of text.matchAll(re("(?<![{LH}A-Za-z'])'(?=[{L}])[^'\"\\n]{1,60}?[{LH}]'(?![{LH}A-Za-z'])", 'g')))
+          if (m[0].slice(1, -1).trim().split(/\s+/).length <= 4) pairs.push([m.index, m.index + m[0].length - 1, "'"]);
         for (const [a, b, kind] of pairs) {
           const inner = text.slice(a + 1, b).trim();
           // «People of the Cave» in an English paragraph (the abstract), or an English quotation of five words or more: the centre
@@ -1695,7 +1707,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
           // نقاط الحذف تفصل بين كلمتين: «أنا أفكر...إذن أنا موجود» خمس كلمات
           const words = inner.replace(/(?<=\S)[.…]+(?=\S)/g, ' ').split(/\s+/).length;
           const [op, cl] = words <= 4 ? ['(', ')'] : ['"', '"'];
-          if (kind === '"' && op === '"') continue;
+          if ((kind === '"' || kind === "'") && op === '"') continue;
           out.push({ group: [{ start: a, end: a + 1, repl: op }, { start: b, end: b + 1, repl: cl }] });
         }
         return out;
@@ -1745,7 +1757,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
 
   const CAT = { punct: ['quote-curly', 'sp-latin', 'sp-before', 'sp-after', 'br-flip', 'br-inner', 'dash-list', 'dash-start', 'dot-extra', 'dash-tatweel', 'dash-pair', 'dash-num', 'dash-short', 'dash-head', 'slash', 'sp-double', 'semicolon', 'dot-out', 'aw-quote', 'fn-space', 'ellipsis', 'comma-double', 'tatweel-end'],
     spell: ['hamza-wasl', 'waw-space', 'sun-shadda', 'nisba-shadda', 'tanween', 'ma-la', 'ma-shadda', 'tatweel', 'words', 'ya-dots', 'inna', 'shadda-sure', 'shadda-common'],
-    conv: ['year-paren', 'year-mark', 'title-d', 'months', 'page', 'abbr', 'ibid', 'unzur', 'quote-type', 'title-ad', 'name-marks', 'names'] };
+    conv: ['year-paren', 'year-mark', 'title-d', 'months', 'page', 'abbr', 'ibid', 'quote-type', 'title-ad', 'name-marks', 'names'] };
   for (const [c, ids] of Object.entries(CAT)) ids.forEach(id => { const r = RULES.find(x => x.id === id); if (r) r.cat = c; });
 
   // ---------------------------------------------------------------- helpers
@@ -1776,9 +1788,16 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   function pairRanges(text) {
     const straight = [];
     let open = -1;
-    for (let i = 0; i < text.length; i++) if (text[i] === '"') { if (open < 0) open = i; else { straight.push([open, i]); open = -1; } }
-    const ranges = straight.map(p => [p[0], p[1]]);
     const unbalanced = [];
+    // with an odd number of marks, a mark shaped like a closing one (a word before it, a colon or comma after it) that would open a
+    //  pair as the paragraph's first mark is the stray one: ـ توشيهيكو إيزوتسو": ولد … بجامعة "كيو" (otherwise every later pair is read inside out)
+    const odd = (text.match(/"/g) || []).length % 2 === 1;
+    let stray = -1;
+    for (let i = 0; i < text.length; i++) if (text[i] === '"') {
+      if (open < 0 && odd && stray < 0 && !straight.length && !/[“”«]/.test(text.slice(0, i)) && QL.test(text[i - 1] || '') && /[:،,.؛)]/.test(text[i + 1] || '')) { stray = i; unbalanced.push('"'); continue; }
+      if (open < 0) open = i; else { straight.push([open, i]); open = -1; }
+    }
+    const ranges = straight.map(p => [p[0], p[1]]);
     if (open >= 0) unbalanced.push('"');
     // curly marks pair by the side they stick to, since authors type them either way round (see curlyAll)
     const cp = curlyAll(text), inCp = new Set(cp.flat());
@@ -1802,17 +1821,27 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     // Verses written before the ornate brackets were used: {…} and ((…)) hold Quran text, and so does a quotation
     // that follows «تعالى» (or «عزّ وجلّ»...) or is followed by a sura citation such as (البقرة: 5) or [النساء: 95].
     const AR = /[ء-ي]/;
-    const brace = [];
+    const brace = [], braced = [];
     for (let i = 0; i < text.length; i++) {
       if (text[i] === '{') brace.push(i);
-      else if (text[i] === '}' && brace.length) { const a = brace.pop(); if (AR.test(text.slice(a, i))) quran.push([a, i]); }
+      else if (text[i] === '}' && brace.length) { const a = brace.pop(); if (AR.test(text.slice(a, i))) braced.push([a, i]); }
     }
     // in right-to-left Word text the braces are often typed the other way round: }قُلْ مَا كُنتُ بِدْعًا{
-    const rbrace = [];
+    const rbrace = [], rbraced = [];
     for (let i = 0; i < text.length; i++) {
       if (text[i] === '}') rbrace.push(i);
-      else if (text[i] === '{' && rbrace.length) { const a = rbrace.pop(); if (AR.test(text.slice(a, i))) quran.push([a, i]); }
+      else if (text[i] === '{' && rbrace.length) { const a = rbrace.pop(); if (AR.test(text.slice(a, i))) rbraced.push([a, i]); }
     }
+    // a paragraph can hold both ways round, and then the prose between two verses also looks like a pair:
+    //  {…فَانْتَهُوا} (الحشر/7) التي … {مَا أَفَاءَ…}. Of two pairs that share a brace, the verse is the one glued to its braces, then the more vocalised
+    const marks = ([a, b]) => { const t = text.slice(a + 1, b), l = (t.match(/[\u0621-\u064A]/g) || []).length; return l ? (t.match(/[\u064B-\u0652]/g) || []).length / l : 0; };
+    const shares = (x, y) => x[0] === y[0] || x[0] === y[1] || x[1] === y[0] || x[1] === y[1];
+    //  A verse sticks to its braces (}وقومك…للمتقين{), so the pair glued on more sides wins first
+    const L1 = /[\u0621-\u064A\u064B-\u0652\u0670\u0671]/;
+    const glue = ([a, b]) => (L1.test(text[a + 1] || '') ? 1 : 0) + (L1.test(text[b - 1] || '') ? 1 : 0);
+    const better = (x, y) => glue(x) !== glue(y) ? glue(x) > glue(y) : marks(x) > marks(y);
+    for (const p of braced) if (!rbraced.some(r => shares(p, r) && better(r, p))) quran.push(p);
+    for (const r of rbraced) if (!braced.some(p => shares(p, r) && !better(r, p))) quran.push(r);
     const INTRO_RE = /(تعالى|تعالي|عز ?و ?جل|جل ?و ?علا|سبحانه)\s*[:：]?\s*$/;
     const INTRO = { test: t => INTRO_RE.test(t.replace(/[ً-ْٰ]/g, '')) };
     const CITE = /^\s*[،,]?\s*[\(\[]\s*(سورة\s*)?[ء-يً-ْٰٱ ]{2,30}\s*[0-9٠-٩]*\s*[:،,/-]\s*(الآية|الآيات|آية|الآيتان)?\s*[0-9٠-٩]/;
@@ -1975,7 +2004,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     ctx.warnings.push(...warnings);
     groups.forEach(g => ctx.changes.push({ where: ctx.where, rule: g.rule, before: g.before, after: g.after }));
     const edits = groups.flatMap(g => g.edits);
-    if (edits.length) rebuild(p, rp.segs, rp.text, edits, ctx);
+    if (edits.length) rebuild(p, rp.segs, rp.text, edits, ctx); else markNeutralRuns(p, rp.segs, rp.text);
   }
 
   // Character diff (trimmed common prefix/suffix, then LCS on the middle) -> edits on `a`
@@ -2054,7 +2083,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
       const rp = readParagraph(p);
       if (!rp) return;
       const edits = decide(key, rp.text);
-      if (!edits || !edits.length) return;
+      if (!edits || !edits.length) { markNeutralRuns(p, rp.segs, rp.text); return; }
       let n = p.parentNode;
       while (n && n.nodeType === 1 && !isW(n, 'footnote') && !isW(n, 'endnote')) n = n.parentNode;
       ctx.inNote = n && n.nodeType === 1 ? n.localName + ':' + n.getAttributeNS(W, 'id') : null;
@@ -2093,6 +2122,76 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     return { pre: (a > 0 ? '…' : '') + text.slice(a, lo), mid: text.slice(lo, hi), post: text.slice(hi, b) + (b < text.length ? '…' : '') };
   }
 
+  // ملاحظة بشار (25/11/2026، المقال الثامن): علامة الترقيم أو القوس أو المسافة بين كلام عربي تُكتب في مقطع يميني (w:rtl)، وإلا
+  //  عرضها وورد في الجهة الخطأ أو قلب القوس: «(أسرار اللسان العربي.²⁸(» و«النزول :يعتمد». علامة التنصيص (") في مقطع يساري
+  //  لا يظهر فيها الخلل لأنها متناظرة، فإذا صارت قوساً أو نُقلت النقطة بعدها ظهر. وكثير من المؤلفين يكتبون (: ") بلوحة إنجليزية
+  const STRONG_CH = /[A-Za-z\u00C0-\u024F\u0621-\u064A\u0671-\u06D3]/, LATIN_CH = /[A-Za-z\u00C0-\u024F]/;
+  const NEUTRAL_RUN = /^[\s"'“”«»()\[\]{}.,،؛;:!?؟\-–—…\/*]+$/;
+  const strongNear = (text, from, step) => { for (let k = from; k >= 0 && k < text.length; k += step) if (STRONG_CH.test(text[k])) return text[k]; return ''; };
+  // Arabic before the piece, and Arabic or nothing after it (an inserted piece only needs Arabic before it)
+  const arabicSides = (text, i, j, both) => { const b = strongNear(text, i - 1, -1), f = strongNear(text, j, 1);
+    if (!b && !both) return !!f && !LATIN_CH.test(f);
+    return !!b && !LATIN_CH.test(b) && (!both || !LATIN_CH.test(f)); };
+  const RPR_AFTER_RTL = ['cs', 'em', 'lang', 'eastAsianLayout', 'specVanish', 'oMath'];
+  const isRtl = rPr => { const t = rPr && kids(rPr).find(c => isW(c, 'rtl')); return !!t && !/^(0|false|off)$/.test(t.getAttributeNS(W, 'val') || ''); };
+  function putRtl(doc, r) {
+    const old = kids(r).find(c => isW(c, 'rtl'));
+    if (old) { old.removeAttributeNS(W, 'val'); return r; }
+    const before = kids(r).find(c => c.namespaceURI !== W || RPR_AFTER_RTL.some(n => isW(c, n)));
+    r.insertBefore(doc.createElementNS(W, 'w:rtl'), before || null);
+    return r;
+  }
+  // rPr for a piece of text: a copy marked right-to-left when the piece is punctuation (or, if inserted, anything not Latin) in Arabic
+  function withRtl(doc, rPr, str, text, i, j, neutralOnly) {
+    if (isRtl(rPr) || LATIN_CH.test(str) || (neutralOnly && !NEUTRAL_RUN.test(str)) || !arabicSides(text, i, j, neutralOnly)) return rPr;
+    return putRtl(doc, rPr ? rPr.cloneNode(true) : doc.createElementNS(W, 'w:rPr'));
+  }
+  // the same for a paragraph the engine does not rewrite: mark its punctuation-only runs in place
+  function markNeutralRuns(p, segs, text) {
+    const doc = p.ownerDocument;
+    for (const s of segs) {
+      if (s.kind !== 'text' || !s.text.length || !NEUTRAL_RUN.test(s.text)) continue;
+      const rPr = kids(s.node).find(c => isW(c, 'rPr'));
+      if (isRtl(rPr) || !arabicSides(text, s.start, s.start + s.text.length, true)) continue;
+      if (rPr) putRtl(doc, rPr); else s.node.insertBefore(putRtl(doc, doc.createElementNS(W, 'w:rPr')), s.node.firstChild);
+    }
+  }
+
+  // قرار بشار (8/12/2026): كل التعديلات والتعليقات في وورد باسم «الذكاء الاصطناعي»
+  const REVISION_AUTHOR = 'الذكاء الاصطناعي';
+  // قرار بشار (8/12/2026): في نسخة تتبّع التغييرات تُشطب الكلمة القديمة كاملةً وتأتي الجديدة كاملةً بجانبها (~~اعزائي~~ أعزائي)،
+  //  لا الحرف المتغيّر وحده، فالمدقق لا يعرف كيف كانت الكلمة وكيف صارت، والشدّة المضافة وحدها لا تكاد تُرى. الكلمة هنا كل ما بين
+  //  مسافتين، بما يلتصق بها من علامات ترقيم وأقواس. تعديل المسافات وحدها (حذف مسافة زائدة أو إضافة مسافة) يبقى كما هو،
+  //  إلا إذا وقع داخل كلمة فيها تعديل آخر فيُضمّ إليه. والكلمة لا تمتد عبر رقم هامش أو حقل أو صورة
+  function wholeWords(segs, text, edits) {
+    if (!edits.length) return edits;
+    const plain = new Array(text.length).fill(false);
+    for (const s of segs) if (s.kind === 'text') for (let k = s.start; k < s.start + s.text.length; k++) plain[k] = true;
+    const ws = c => /\s/.test(c);
+    const wsOnly = e => !/\S/.test(e.repl + text.slice(e.start, e.end));
+    const items = edits.map(e => {
+      if (wsOnly(e)) return { lo: e.start, hi: e.end, list: [e], ws: true };
+      let lo = e.start, hi = e.end;
+      while (lo > 0 && plain[lo - 1] && !ws(text[lo - 1])) lo--;
+      while (hi < text.length && plain[hi] && !ws(text[hi])) hi++;
+      return { lo, hi, list: [e], ws: false };
+    }).sort((a, b) => a.lo - b.lo || a.hi - b.hi);
+    const out = [];
+    for (const it of items) {
+      const cur = out[out.length - 1];
+      if (cur && (it.lo < cur.hi || (it.lo === cur.hi && it.hi === it.lo && !it.ws && !cur.ws && cur.lo === cur.hi))) {
+        cur.hi = Math.max(cur.hi, it.hi); cur.list.push(...it.list); cur.ws = cur.ws && it.ws;
+      } else out.push(it);
+    }
+    return out.map(c => {
+      if (c.list.length === 1 && (c.ws || (c.lo === c.list[0].start && c.hi === c.list[0].end))) return c.list[0];
+      const shifted = c.list.map(e => Object.assign({}, e, { start: e.start - c.lo, end: e.end - c.lo }));
+      const repl = applyEdits(text.slice(c.lo, c.hi), shifted);
+      const main = c.list.find(e => !wsOnly(e)) || c.list[0];
+      const notes = [...new Set(c.list.flatMap(e => e.notes || [e.note]).filter(Boolean))];
+      return Object.assign({}, main, { start: c.lo, end: c.hi, repl, notes });
+    });
+  }
   // ---------------------------------------------------------------- XML rebuild
   function rebuild(p, segs, text, edits, ctx) {
     const doc = p.ownerDocument;
@@ -2109,6 +2208,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
       }
       return e;
     });
+    if (!ctx.opts.clean) edits = wholeWords(segs, text, edits);
     const delAt = new Array(text.length).fill(null);
     const insAt = new Map();
     for (const e of edits) {
@@ -2132,7 +2232,8 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     const mark = (kind, rule) => {
       const m = el(kind);
       m.setAttributeNS(W, 'w:id', String(ctx.nextId++));
-      m.setAttributeNS(W, 'w:author', rule.author || ((rule.no ? 'قاعدة ' + rule.no : rule.label || 'قائمة الكلمات') + ': ' + rule.name));
+      // قرار بشار (8/12/2026): مؤلف واحد (REVISION_AUTHOR) لكل التعديلات، فيعرضها وورد بلون واحد (الأحمر عادةً). اسم القاعدة وشرحها في التعليق
+      m.setAttributeNS(W, 'w:author', REVISION_AUTHOR);
       m.setAttributeNS(W, 'w:date', ctx.date);
       return m;
     };
@@ -2145,13 +2246,16 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
       r.appendChild(t);
       return r;
     };
+    const rtlPr = (rPr, e) => withRtl(doc, rPr, e.repl, text, e.start, e.start + e.repl.length, false);
     const insNodes = (rPr, list) => list.map(e => {
-      if (ctx.opts.clean) return run(rPr, e.repl, 't');
-      const m = mark('ins', e.rule); m.appendChild(run(rPr, e.repl, 't')); note(e, m); return m;
+      const pr = rtlPr(rPr, e);
+      if (ctx.opts.clean) return run(pr, e.repl, 't');
+      const m = mark('ins', e.rule); m.appendChild(run(pr, e.repl, 't')); note(e, m); return m;
     });
     // nodes of each commented correction, so the comment can span them once the paragraph is rebuilt
     const noted = new Map();
-    const note = (e, n) => { if (e.note && ctx.comments) { if (!noted.has(e.note)) noted.set(e.note, []); noted.get(e.note).push(n); } };
+    const note = (e, n) => { if (!ctx.comments) return;
+      for (const k of e.notes || [e.note]) if (k) { if (!noted.has(k)) noted.set(k, []); noted.get(k).push(n); } };
     const rPrOf = seg => seg && kids(seg.node).find(c => isW(c, 'rPr'));
     let prevText = null;
     for (const seg of segs) {
@@ -2178,7 +2282,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
         let j = i + 1;
         while (j < end && delAt[j] === de && !mine(j)) j++;
         const str = text.slice(i, j);
-        if (de === null) nodes.push(run(rPr, str, 't'));
+        if (de === null) nodes.push(run(withRtl(doc, rPr, str, text, i, j, true), str, 't'));
         else if (!ctx.opts.clean) { const m = mark('del', de.rule); m.appendChild(run(rPr, str, 'delText')); note(de, m); nodes.push(m); }
         if (after.length) nodes.push(...insNodes(rPr, after));
         i = j;
@@ -2232,7 +2336,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     const doc = cm.doc, el = n => doc.createElementNS(W, 'w:' + n);
     for (const [id, txt] of cm.list) {
       const c = el('comment');
-      c.setAttributeNS(W, 'w:id', id); c.setAttributeNS(W, 'w:author', 'التدقيق اللغوي'); c.setAttributeNS(W, 'w:date', date); c.setAttributeNS(W, 'w:initials', 'ت');
+      c.setAttributeNS(W, 'w:id', id); c.setAttributeNS(W, 'w:author', REVISION_AUTHOR); c.setAttributeNS(W, 'w:date', date); c.setAttributeNS(W, 'w:initials', 'ذ');
       txt.split('\n').forEach(line => {
         const p = el('p'), pPr = el('pPr'), r = el('r'), rPr = el('rPr'), t = el('t');
         pPr.appendChild(el('bidi')); p.appendChild(pPr);
@@ -2326,7 +2430,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   const rules = [
     { no: 1, title: 'السلامة النحوية والإملائية', status: 'ai',
       text: ['تُراجع النصوص مراجعة دقيقة تضمن سلامتها النحوية وفق القواعد المقرّرة في اللغة العربية، والتثبّت من خلوّها من الأخطاء الإملائية، مع التأكد من صحة الإعراب وسلامة التراكيب اللغوية والأسلوبية.'],
-      tool: 'بعض الأخطاء الشائعة يصحّحها المحرك الآن (الياء المنقوطة، و«حتي» ← «حتى»، همزة إنّ بعد القول، واو العطف المنفصلة). والباقي، ومنه الأخطاء الطباعية، يأتي مع طبقة الذكاء الاصطناعي.' },
+      tool: 'بعض الأخطاء الشائعة يصحّحها المحرك الآن (الياء المنقوطة في ست كلمات فقط: فى، التى، الذى، هى، اللتى، اللذى، و«حتي» ← «حتى»، همزة إنّ بعد القول، واو العطف المنفصلة). والباقي، ومنه الأخطاء الطباعية، يأتي مع طبقة الذكاء الاصطناعي.' },
     { no: 2, title: 'انسيابية النص وسلامة السياق', status: 'comment',
       text: ['التأكد من انسيابية النصوص وسلامة السياق وإعطائه المعنى الصحيح.'],
       tool: 'ملاحظات المعنى والسياق تظهر تعليقاً للمدقق، ولا يُعدَّل النص آلياً.' },
@@ -2373,7 +2477,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
         '• يشير إلى تيارات مثل (الليبرالية) و(العدمية) و(ما بعد الحداثة).',
         '• وتدل العبارة (الذات في مواجهة النظام) على هذا التوتر الفلسفي.',
         '• أما العبارات الطويلة أو التوضيحات، فتوضع بين أقواس تنصيص. (طويلة أي أكثر من أربع كلمات مثلاً).'],
-      tool: 'يطبّق المحرك حدّ الكلمات الأربع: ما كان أربع كلمات أو أقل يوضع بين ( )، وما زاد بين " ". ولا يمسّ ما فيه رقم هامش أو كلام أجنبي، ولا اسم علم مسجّلاً في القاموس (القاعدة 17). ويُطبَّق تلقائياً عند فتح المستند. ومنذ المقال السابع يشمل العبارة التي تتصل بواو العطف أو الباء أو اللام (و"الجندر" ← و(الجندر)) والتي تلتصق علامتها الختامية بالكلمة التالية، ويتركها إذا بدا أن علامات التنصيص في الفقرة مختلّة الترتيب.' },
+      tool: 'يطبّق المحرك حدّ الكلمات الأربع: ما كان أربع كلمات أو أقل يوضع بين ( )، وما زاد بين " ". ولا يمسّ ما فيه رقم هامش أو كلام أجنبي، ولا اسم علم مسجّلاً في القاموس (القاعدة 17). ويُطبَّق تلقائياً عند فتح المستند. ومنذ المقال السابع يشمل العبارة التي تتصل بواو العطف أو الباء أو اللام (و"الجندر" ← و(الجندر)) والتي تلتصق علامتها الختامية بالكلمة التالية، ويتركها إذا بدا أن علامات التنصيص في الفقرة مختلّة الترتيب. ومنذ المقال الثامن: العلامة المبرومة في أولها والمستقيمة في آخرها زوج واحد (“السياق التداولي" ← (السياق التداولي))، وعلامتا التنصيص المفردتان حول كلمة أو عبارة قصيرة تصيران قوسين (\'التقوى\' ← (التقوى)) (قرار بشار، 25/11/2026).' },
     { no: 14, title: 'علامة الترقيم خارج القوس الختامي', status: 'auto',
       text: ['عند استخدام علامات الاقتباس " " أو الأقواس الاعتيادية ( )، توضع علامة النقطة أو غيرها من علامات الترقيم خارج العلامة الختامية، وليس قبلها، ما لم تكن العلامة جزءاً من النص المقتبس أو المضمَّن.',
         'مثال صحيح: وقال له: "تعال إليّ". (انظر التفاصيل في الملحق).',
@@ -2410,7 +2514,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
       tool: 'لا تُطبَّق: قرار رئيس المدققين أن تُترك الصلوات كما كتبها الكاتب أو المترجم.' },
     { no: 24, title: 'الـ والباء والفاء مع الأجنبي والأقواس', status: 'auto',
       text: ['عند إدخال (أل) التعريف أو حروف الجر أو العطف (مثل الباء والفاء) على الكلمات الأجنبية أو الكلمات التي تليها علامات تنصيص أو أقواس، يُراعى كتابتها بشكل صحيح باستخدام زريّ (شفت + ت) بالكيبورد، للدلالة على الاتصال دون ترك مسافة، وذلك كما يلي: تُكتب (أل) التعريف بهذا الشكل: الـ MetaEthic، ولا تُكتب: ال MetaEthic، تُكتب الباء متصلة بهذا الشكل: بـ MetaEthic، ولا تُكتب: ب MetaEthic، تُكتب الفاء بهذا الشكل: فـ(إن الحقيقة...)، ولا تُكتب: ف(إن الحقيقة...).'],
-      tool: 'يحذف المحرك المدّة بعد الحرف المتصل إذا تبعتها مسافة ثم كلمة عربية، فيُلصق الحرف بها (لـ توماس كون ← لتوماس كون، بـ نظرية ← بنظرية) (قرار بشار، 24/11/2026). أما مع الكلمات الأجنبية وعلامات التنصيص والأقواس فتبقى المدّة كما يطلب الدليل.' },
+      tool: 'يحذف المحرك المدّة بعد الحرف المتصل إذا تبعتها مسافة ثم كلمة عربية، فيُلصق الحرف بها (لـ توماس كون ← لتوماس كون، بـ نظرية ← بنظرية) (قرار بشار، 24/11/2026). أما مع الكلمات الأجنبية وعلامات التنصيص والأقواس فتبقى المدّة كما يطلب الدليل. ومنذ المقال الثامن (قرار بشار، 25/11/2026): الحرف المنفصل بمسافة عن القوس أو علامة التنصيص يلتصق بها بالمدّة (بـ (الإيمان) ← بـ(الإيمان)، ل "علم الدلالة" ← لـ"علم الدلالة")، وكذلك الحرف الملتصق بعلامة التنصيص المستقيمة (ل"الرؤية للعالم" ← لـ(الرؤية للعالم)). أما إذا كان ما بين العلامتين اسم علم في القاموس فتُحذف العلامتان ويلتصق الحرف بالاسم بلا مدّة (لـ «روسو» ← لروسو).' },
     { no: 25, title: '(لا) و(اللا) مع الكلمة التي تليها', status: 'ai',
       text: ['في بعض التراكيب والمصطلحات التي تتكوّن من (لا) أو (اللا) متبوعة بكلمة أخرى، يجب التمييز في طريقة الكتابة بين الحالتين: في حالة (لا) تُستخدم ككلمة مستقلة، تُكتب مفصولة عن الكلمة التي تليها. مثال: لا مركزية، لا نهاية، لا موضوعية. وفي حالة (اللا) تُكتب متصلة بالكلمة. أمثلة: اللامرئي، اللاعقلاني، اللاعنف.'] },
     { no: 26, title: '(ما) بعد النكرة', status: 'auto',
@@ -2483,9 +2587,12 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     { rules: [4], title: 'التدقيق اليدوي بعد المحرك: المقال الرابع', text: 'في مقال «أخلاق الفضيلة بين السحر المسرحي السقراطي والدوكسا الأفلاطونية» كانت كل المواضع التي أشار إليها بشار شدةً ناقصة في (أنّ، إنّ، لكنّ). يضع المحرك الشدة قبل المعرّف بـ(ال) ولو سبقته علامة تنصيص أو قوس: بأن "الفضيلة ← بأنّ "الفضيلة. وتُركت لطبقة الذكاء الاصطناعي: (أنّ) قبل اسم العلم (أن سقراط)، و(لكنّ) قبل الاسم غير المعرّف (لكن سقراط، لكن هذا البحث) وهي سؤال للإدارة، و(أنّ) قبل كلمة تحتمل أن تكون فعلاً (أن طلب، أن قطع، بأن جبن، فإن قيادته). قرار بشار في 18 تشرين الثاني/ نوفمبر 2026.', effect: 'يطبّقه المحرك.' },
     { rules: [8, 29, 31], title: 'التدقيق اليدوي بعد المحرك: هوامش المقال الرابع', text: 'في هوامش مقال «أخلاق الفضيلة بين السحر المسرحي السقراطي والدوكسا الأفلاطونية» أُضيف إلى المحرك: المدّة بين رقمين تصبح شرطة (ص95ـ118 ← ص95-118)، و(ج) ملاصقة للرقم (ج 1 ← ج1)، و(دة.) تصبح (د.). وتُركت لطبقة الذكاء الاصطناعي: الشرطة بين الناشر والمدينة (دار قباء – القاهرة)، والهامش الأجنبي كله (المسافات والأحرف الكبيرة)، و(أنّ) قبل اسم العلم. قرار بشار في 18 تشرين الثاني/ نوفمبر 2026.', effect: 'يطبّقه المحرك تلقائياً.' },
     { rules: [4, 8, 10, 13, 26], title: 'التدقيق اليدوي بعد المحرك: المقال الخامس', text: 'في مقال «تأملات في التفسير النسوي الإسلامي» كتبت المؤلفة علامات التنصيص المبرومة “ ” مقلوبة (”الأغيار“ بيننا)، فكان المحرك يُلصق الكلمة التالية بالعلامة (شاملاً“سلط) ويجمع علامتين من اقتباسين مختلفين («”مؤمنة( أو )ملتزمة“»). والمركز لا يستعمل المبرومة، فصار المحرك يقرأ اتجاه العلامة من موضعها ويحوّل الزوج حول نص عربي إلى " "، ثم تعمل عليه القواعد المعتادة: ”مؤمنة“ أو ”ملتزمة“ ← (مؤمنة) أو (ملتزمة). وتبقى المبرومة حول عنوان أجنبي في المراجع كما هي. وأُضيف أيضاً: المدّتان المنفصلتان (ـ) حول الجملة المعترضة تصيران شرطتين ملتصقتين بها: النموذج الرأسي ـ على الرغم من ... الكلاسيكية ـ من ← النموذج الرأسي -على الرغم من ... الكلاسيكية- من. وتُركت لطبقة الذكاء الاصطناعي: المدّة الواحدة (قد تكون فاصلة أو شرطة)، وترقيم العناوين، و(أنّ) قبل الاسم غير المعرّف، والآيات، و(كتابى ← كتابي)، و(لأنّ)، والشرطة الواحدة بين كلمتين، وكتابة المرجع داخل النص (Ayubi (2019)). قرار بشار في 18 تشرين الثاني/ نوفمبر 2026.', effect: 'يطبّقه المحرك تلقائياً.' },
-    { rules: [5, 13, 20, 29], title: 'قرارات من تحليل مقالات العدد السادس', text: 'بعد تحليل 9 مقالات من العدد السادس أُضيف إلى المحرك: حذف الشدة من الأسماء الموصولة (الّذي، الّتي، الّذين ← الذي، التي، الذين)، لأن اللام فيها حرف شمسي (القاعدة 5)؛ و(ينظر، يُنظر) ← (انظر) في الهوامش حصراً، ولا يُلمس الفعل في المتن؛ وعلامتا « » حول نص إنجليزي ← " " في الفقرة المكتوبة كلها بالإنجليزية (الملخص) وحول الاقتباس الإنجليزي من خمس كلمات فأكثر، وتبقى « » في النص الفرنسي وفي المراجع الأجنبية والمصطلح الأجنبي القصير داخل النص العربي كما أبقاها المدققون؛ وأُضيف إلى القاموس (الإيبيرية) بدل (الأيبيرية). قرار بشار في 18 تشرين الثاني/ نوفمبر 2026.', effect: 'يطبّقه المحرك تلقائياً.' },
+    { rules: [5, 13, 20, 29], title: 'قرارات من تحليل مقالات العدد السادس', text: 'بعد تحليل 9 مقالات من العدد السادس أُضيف إلى المحرك: حذف الشدة من الأسماء الموصولة (الّذي، الّتي، الّذين ← الذي، التي، الذين)، لأن اللام فيها حرف شمسي (القاعدة 5)؛ و(ينظر، يُنظر) ← (انظر) في الهوامش حصراً، ولا يُلمس الفعل في المتن (نُقلت هذه في 25 تشرين الثاني/ نوفمبر 2026 من المحرك إلى طبقة الذكاء الاصطناعي، لأن المحرك كان يحوّل الفعل في جملة عادية داخل الهامش مثل «التي يُنظر إليها»)؛ وعلامتا « » حول نص إنجليزي ← " " في الفقرة المكتوبة كلها بالإنجليزية (الملخص) وحول الاقتباس الإنجليزي من خمس كلمات فأكثر، وتبقى « » في النص الفرنسي وفي المراجع الأجنبية والمصطلح الأجنبي القصير داخل النص العربي كما أبقاها المدققون؛ وأُضيف إلى القاموس (الإيبيرية) بدل (الأيبيرية). قرار بشار في 18 تشرين الثاني/ نوفمبر 2026.', effect: 'يطبّقه المحرك تلقائياً.' },
     { rules: [1, 7, 20], title: 'التدقيق اليدوي بعد المحرك: المقال السادس', text: 'في مقال «النسويَّة وأديان العالَم» أُضيف إلى المحرك: المسافة بين الكلمة العربية والكلمة الأجنبية الملتصقة بها (جامعة ماكجيلMcGill ← جامعة ماكجيل McGill)، و(مئة) بلا ألف، ومعها المثنى والمركّب (مائة ← مئة، مائتان ← مئتان، خمسمائة ← خمسمئة، بالمائة ← بالمئة)، وأُضيفت إلى القاموس. ويبقى جمع (رئيسي) سؤالاً للإدارة (الرئيسيات ← الرئيسات؟). وتُركت لطبقة الذكاء الاصطناعي: (التكنولوجية ← التكنولوجيا) حين تكون اسماً لا صفة (بالعلم والتكنولوجيا، والثورة التكنولوجية)، لأنها تحتاج إلى فهم موقع الكلمة. قرار بشار في 24 تشرين الثاني/ نوفمبر 2026.', effect: 'يطبّقه المحرك تلقائياً.' },
     { rules: [4, 7, 8, 13, 24], title: 'التدقيق اليدوي بعد المحرك: المقال السابع', text: 'في مقال «العلم والجندر واللغة» (إيفلين فوكس كيلر) أُضيف إلى المحرك: مسافة بين القوسين المتتاليين، ومسافة بعد علامة التنصيص الختامية الملتصقة بما بعدها، وحذف النقطة بعد (؟) و(!)، ومسافة بين النقطة والقوس بعدها، والنقطتان في الهامش نقطة واحدة، والشرطة في أول الفقرة تُفصل عن الكلمة، والمدّة قبل المسافة تُحذف (لـ توماس ← لتوماس)، و(إنّ/أنّ) قبل حرف الجر والظرف و(لدى)، والعبارة بعد واو العطف بين قوسين (و"الجندر" ← و(الجندر)). وتُركت لطبقة الذكاء الاصطناعي: (أنّ) قبل النكرة أو اسم العلم، والشرطة الواحدة بين اسمين (كاليفورنيا – لوس أنجلوس). وطريقة كتابة تاريخ ولادة شخص ما زال حياً (1936-) سؤال للإدارة. قرار بشار في 24 تشرين الثاني/ نوفمبر 2026.', effect: 'يطبّقه المحرك تلقائياً.' },
+    { rules: [13, 14, 24], title: 'التدقيق اليدوي بعد المحرك: المقال الثامن', text: 'في مقال «السياقية التداولية في تجلية دلالات القرآن الكريم» أُصلحت ثلاثة أخطاء في المحرك: (1) إذا كُتبت في الفقرة آية بين { } وأخرى بين } { ظنّ المحرك الكلام الذي بينهما آية فتركه، وصار يعدّ آيةً ما التصق بالقوسين وكان مشكولاً؛ (2) إذا تعذّر نقل نقطة واحدة خارج علامة التنصيص توقف نقل الباقي، وصارت كل نقطة تُنقل وحدها؛ (3) الهامش الذي يبدأ بعلامة تنصيص ختامية وحدها («إيزوتسو": ولد») كان يبدو كله اقتباساً فلا تُحذف شداته، وصار المحرك يتجاهل تلك العلامة. وأُصلح عرض علامات الترقيم في وورد: النقطة أو القوس أو النقطتان بين كلام عربي إذا كانت في مقطع يساري ظهرت في الجهة الخطأ أو انقلب القوس («(أسرار اللسان العربي.²⁸(»، «النزول :يعتمد»)، فصار المحرك يجعلها في مقطع يميني. وأُضيف: الحرف المنفصل قبل القوس أو علامة التنصيص (بـ (الإيمان) ← بـ(الإيمان))، والعلامة المختلطة “…"، وعلامتا التنصيص المفردتان. وتُركت لطبقة الذكاء الاصطناعي: (إذن) و(إذاً)، وأسماء الأشهر المغاربية (جويلية)، وفواصل سطر الكلمات المفتاحية، ومسافات قوسي الآية، و(تحقيق:) في الهوامش، والمصطلح الأجنبي (العربي بين قوسين والأجنبي بلا قوسين)، و(أنّ) قبل النكرة. قرار بشار في 25 تشرين الثاني/ نوفمبر 2026.', effect: 'يطبّقه المحرك تلقائياً.' },
+    { rules: [8, 10, 15, 28], title: 'أول تجربة حقيقية للذكاء الاصطناعي: مقال «هل نزل القرآن بلغة قريش»', text: 'بعد مقارنة نسخة الأداة بنسخة المدقق قرّر بشار: (1) تُوضع الآية المكتوبة بين علامتي تنصيص أو قوسين بين ﴿ ﴾، ويُصحَّح تخريجها على القاعدة 28 ([السورة: الآية 3] للكاملة، و[السورة: من الآية 3] للجزء)، دون تغيير حرف أو حركة من نص الآية. (2) داخل الاقتباس تُصحَّح الأخطاء الواضحة التي لا تغيّر الكلمة: الشدة ومنها شدة ياء النسبة، وتنوين الفتح، وهمزة القطع، والتاء المربوطة والياء، والترقيم، والخطأ الطباعي بحرف واحد ناقص أو زائد أو مقلوب، ولا تُبدَّل كلمة ولا يُغيَّر الإعراب. وعلامة التنصيص في غير موضعها قبل «كتابه» تُحذف ويوضع اسم الكتاب بين قوسين: في" كتابه تاريخ الأدب العربي القديم ← في كتابه (تاريخ الأدب العربي القديم). (3) الجملة المعترضة المفتوحة بعلامة والمغلقة بأخرى (فاصلة، شرطة، مدّة) توحَّد شرطتين. قرار بشار في 29 تشرين الثاني/ نوفمبر 2026.', effect: 'تطبّقه طبقة الذكاء الاصطناعي، ويمنع فحص الأداة أي تغيير في حروف الآية وحركاتها.' },
+    { rules: [1], title: 'الياء في آخر الكلمة: لا تخمين', text: 'كان المحرك يحوّل الألف المقصورة في آخر الكلمة إلى ياء إذا وردت الكلمة بالياء في النص نفسه، فأخطأ في «البشرى ← البشري» و«فالبشرى ← فالبشري». قرّر بشار في 8 كانون الأول 2026 حذف هذا التخمين، والإبقاء على الكلمات الست المضمونة فقط: فى ← في، التى ← التي، الذى ← الذي، هى ← هي، اللتى ← اللتي، اللذى ← اللذي. وما سواها يُترك كما كتبه المؤلف.', effect: 'يطبّقه المحرك.' },
     { rules: [19], title: 'حرف (م) بعد السنة الميلادية', text: 'إذا كان النص يتحدث عن السنة الميلادية تُوضع (م) بعد رقم السنة، و(هـ) و(م) معاً إذا ذُكرت السنتان.', effect: 'بانتظار جواب الإدارة عن الحالات التي يشملها، ولا يطبّقه المحرك بعد.', pending: true }
   ];
 
@@ -2514,8 +2621,13 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   const showChars = s => esc(s).replace(//g, '<sup class="fn" contenteditable="false">●</sup>').replace(/￼/g, '<span class="ob" contenteditable="false">▢</span>');
   const vis = s => /^[  ]+$/.test(s) ? s.replace(/./g, '␣') : showChars(s);
 
+  // نسخة الموقع (إدارة التدقيق): الحساب من الموقع، والإعدادات المشتركة على الخادم
+  const SITE = window.TAJDID_SITE || null, SITE_KEYS = new Set(['off', 'auto', 'dictAdds', 'proposals']);
   const store = { get(k, d) { try { const v = localStorage.getItem('tajdid-' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('tajdid-' + k, JSON.stringify(v)); } catch (e) {} } };
+    set(k, v) { try { localStorage.setItem('tajdid-' + k, JSON.stringify(v)); } catch (e) {}
+      // في الموقع: القواعد المطفأة والتلقائية والقاموس المضاف والاقتراحات تُحفظ على الخادم للجميع
+      if (SITE && SITE_KEYS.has(k)) SITE.save(k, v).catch(e => toast(e.message || String(e)));
+    } };
   const st = { name: '', buf: null, sample: false, paras: [], byKey: new Map(), gid: 0, cat: 'all', show: 'pending', sel: null, undo: [], redo: [], editing: null, warnAt: 0,
     off: new Set(store.get('off', [])), autoSet: store.get('auto', {}), noHarakat: false, hideAcc: true };
   // the signed-in user; rule switches and the dictionary are set by the guide admin only
@@ -3607,7 +3719,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   const mine = r => !!me && r.owner === me.id;
   // the guide admin sees every proofreader's documents; a proofreader sees their own
   const canSee = r => mine(r) || isAdmin();
-  const userName = id => { const u = AC.users().find(x => x.id === id); return u ? (u.name || u.email) : 'مستخدم محذوف'; };
+  const userName = id => { if (SITE) return SITE.me.name; const u = AC.users().find(x => x.id === id); return u ? (u.name || u.email) : 'مستخدم محذوف'; };
   const n_ = x => x.toLocaleString('ar');
   async function hashPw(pw, salt) {
     try {
@@ -3686,9 +3798,9 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     AC.setUsers(users); signIn(u);
   });
   function applyMe() {
-    $('navAcctName').textContent = me.name || 'الحساب';
-    $('navAcct').title = 'الحساب: ' + (me.name || me.email);
-    $('navAdmin').hidden = !isAdmin();
+    $('navAcctName').textContent = SITE ? 'صفحة التدقيق' : (me.name || 'الحساب');
+    $('navAcct').title = SITE ? 'الرجوع إلى صفحة التدقيق' : 'الحساب: ' + (me.name || me.email);
+    $('navAdmin').hidden = !isAdmin() || !!SITE;
     const np = AC.props().filter(p => p.status === 'pending').length;
     $('navAdminN').hidden = !isAdmin() || !np; $('navAdminN').textContent = n_(np);
     $('dPropBtn').textContent = isAdmin() ? 'إضافة إلى القاموس' : 'اقترح إضافة';
@@ -3925,6 +4037,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   }
   $('nav').addEventListener('click', ev => {
     const a = ev.target.closest('a[data-view]'); if (!a) return;
+    if (SITE && a.dataset.view === 'acct') { ev.preventDefault(); location.href = '../index.html'; return; }
     if (a.dataset.view === 'editor' && !st.docId) { setView('docs'); say('افتح مستنداً من القائمة أولاً.'); return; }
     setView(a.dataset.view);
   });
@@ -3949,6 +4062,9 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     } catch (e) { setView('docs'); say('تعذّر تحميل المستندات: ' + (e && e.message || e), true); }
   }
   (() => {
+    if (SITE) {
+      signIn(SITE.me); return;
+    }
     const users = AC.users();
     if (!users.length) { showAuth('setup'); return; }
     const u = users.find(x => x.id === store.get('session', null));
