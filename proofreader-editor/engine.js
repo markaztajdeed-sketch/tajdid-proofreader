@@ -1133,7 +1133,8 @@
     }
   }
 
-  const REVISION_AUTHOR = 'التدقيق اللغوي';
+  // قرار بشار (8/12/2026): كل التعديلات والتعليقات في وورد باسم «الذكاء الاصطناعي»
+  const REVISION_AUTHOR = 'الذكاء الاصطناعي';
   // قرار بشار (8/12/2026): في نسخة تتبّع التغييرات تُشطب الكلمة القديمة كاملةً وتأتي الجديدة كاملةً بجانبها (~~اعزائي~~ أعزائي)،
   //  لا الحرف المتغيّر وحده، فالمدقق لا يعرف كيف كانت الكلمة وكيف صارت، والشدّة المضافة وحدها لا تكاد تُرى. الكلمة هنا كل ما بين
   //  مسافتين، بما يلتصق بها من علامات ترقيم وأقواس. تعديل المسافات وحدها (حذف مسافة زائدة أو إضافة مسافة) يبقى كما هو،
@@ -1207,7 +1208,7 @@
     const mark = (kind, rule) => {
       const m = el(kind);
       m.setAttributeNS(W, 'w:id', String(ctx.nextId++));
-      // قرار بشار (8/12/2026): مؤلف واحد لكل التعديلات، فيعرضها وورد بلون واحد (الأحمر عادةً). اسم القاعدة وشرحها في التعليق
+      // قرار بشار (8/12/2026): مؤلف واحد (REVISION_AUTHOR) لكل التعديلات، فيعرضها وورد بلون واحد (الأحمر عادةً). اسم القاعدة وشرحها في التعليق
       m.setAttributeNS(W, 'w:author', REVISION_AUTHOR);
       m.setAttributeNS(W, 'w:date', ctx.date);
       return m;
@@ -1311,7 +1312,7 @@
     const doc = cm.doc, el = n => doc.createElementNS(W, 'w:' + n);
     for (const [id, txt] of cm.list) {
       const c = el('comment');
-      c.setAttributeNS(W, 'w:id', id); c.setAttributeNS(W, 'w:author', 'التدقيق اللغوي'); c.setAttributeNS(W, 'w:date', date); c.setAttributeNS(W, 'w:initials', 'ت');
+      c.setAttributeNS(W, 'w:id', id); c.setAttributeNS(W, 'w:author', REVISION_AUTHOR); c.setAttributeNS(W, 'w:date', date); c.setAttributeNS(W, 'w:initials', 'ذ');
       txt.split('\n').forEach(line => {
         const p = el('p'), pPr = el('pPr'), r = el('r'), rPr = el('rPr'), t = el('t');
         pPr.appendChild(el('bidi')); p.appendChild(pPr);
