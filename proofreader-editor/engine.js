@@ -1133,6 +1133,40 @@
     }
   }
 
+  const REVISION_AUTHOR = 'التدقيق اللغوي';
+  // قرار بشار (8/12/2026): في نسخة تتبّع التغييرات تُشطب الكلمة القديمة كاملةً وتأتي الجديدة كاملةً بجانبها (~~اعزائي~~ أعزائي)،
+  //  لا الحرف المتغيّر وحده، فالمدقق لا يعرف كيف كانت الكلمة وكيف صارت، والشدّة المضافة وحدها لا تكاد تُرى. الكلمة هنا كل ما بين
+  //  مسافتين، بما يلتصق بها من علامات ترقيم وأقواس. تعديل المسافات وحدها (حذف مسافة زائدة أو إضافة مسافة) يبقى كما هو،
+  //  إلا إذا وقع داخل كلمة فيها تعديل آخر فيُضمّ إليه. والكلمة لا تمتد عبر رقم هامش أو حقل أو صورة
+  function wholeWords(segs, text, edits) {
+    if (!edits.length) return edits;
+    const plain = new Array(text.length).fill(false);
+    for (const s of segs) if (s.kind === 'text') for (let k = s.start; k < s.start + s.text.length; k++) plain[k] = true;
+    const ws = c => /\s/.test(c);
+    const wsOnly = e => !/\S/.test(e.repl + text.slice(e.start, e.end));
+    const items = edits.map(e => {
+      if (wsOnly(e)) return { lo: e.start, hi: e.end, list: [e], ws: true };
+      let lo = e.start, hi = e.end;
+      while (lo > 0 && plain[lo - 1] && !ws(text[lo - 1])) lo--;
+      while (hi < text.length && plain[hi] && !ws(text[hi])) hi++;
+      return { lo, hi, list: [e], ws: false };
+    }).sort((a, b) => a.lo - b.lo || a.hi - b.hi);
+    const out = [];
+    for (const it of items) {
+      const cur = out[out.length - 1];
+      if (cur && (it.lo < cur.hi || (it.lo === cur.hi && it.hi === it.lo && !it.ws && !cur.ws && cur.lo === cur.hi))) {
+        cur.hi = Math.max(cur.hi, it.hi); cur.list.push(...it.list); cur.ws = cur.ws && it.ws;
+      } else out.push(it);
+    }
+    return out.map(c => {
+      if (c.list.length === 1 && (c.ws || (c.lo === c.list[0].start && c.hi === c.list[0].end))) return c.list[0];
+      const shifted = c.list.map(e => Object.assign({}, e, { start: e.start - c.lo, end: e.end - c.lo }));
+      const repl = applyEdits(text.slice(c.lo, c.hi), shifted);
+      const main = c.list.find(e => !wsOnly(e)) || c.list[0];
+      const notes = [...new Set(c.list.flatMap(e => e.notes || [e.note]).filter(Boolean))];
+      return Object.assign({}, main, { start: c.lo, end: c.hi, repl, notes });
+    });
+  }
   // ---------------------------------------------------------------- XML rebuild
   function rebuild(p, segs, text, edits, ctx) {
     const doc = p.ownerDocument;
@@ -1149,6 +1183,7 @@
       }
       return e;
     });
+    if (!ctx.opts.clean) edits = wholeWords(segs, text, edits);
     const delAt = new Array(text.length).fill(null);
     const insAt = new Map();
     for (const e of edits) {
@@ -1172,7 +1207,8 @@
     const mark = (kind, rule) => {
       const m = el(kind);
       m.setAttributeNS(W, 'w:id', String(ctx.nextId++));
-      m.setAttributeNS(W, 'w:author', rule.author || ((rule.no ? 'قاعدة ' + rule.no : rule.label || 'قائمة الكلمات') + ': ' + rule.name));
+      // قرار بشار (8/12/2026): مؤلف واحد لكل التعديلات، فيعرضها وورد بلون واحد (الأحمر عادةً). اسم القاعدة وشرحها في التعليق
+      m.setAttributeNS(W, 'w:author', REVISION_AUTHOR);
       m.setAttributeNS(W, 'w:date', ctx.date);
       return m;
     };
@@ -1193,7 +1229,8 @@
     });
     // nodes of each commented correction, so the comment can span them once the paragraph is rebuilt
     const noted = new Map();
-    const note = (e, n) => { if (e.note && ctx.comments) { if (!noted.has(e.note)) noted.set(e.note, []); noted.get(e.note).push(n); } };
+    const note = (e, n) => { if (!ctx.comments) return;
+      for (const k of e.notes || [e.note]) if (k) { if (!noted.has(k)) noted.set(k, []); noted.get(k).push(n); } };
     const rPrOf = seg => seg && kids(seg.node).find(c => isW(c, 'rPr'));
     let prevText = null;
     for (const seg of segs) {
