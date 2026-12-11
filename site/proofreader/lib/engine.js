@@ -403,6 +403,8 @@
           if (inner.length < 2 || inner.length > 120 || /[\n.؟!]/.test(inner)) continue;
           if (!re('[{L}]').test(inner) || /[A-Za-z]/.test(inner) && (inner.match(/[A-Za-z]/g).length * 2 > inner.replace(/\s/g, '').length)) continue; // Latin text
           if (/[:.؛!؟]\s*$/.test(text.slice(0, a)) || /:$/.test(inner)) continue;      // a list dash after a full stop or colon
+          // the dash that opens a note, after its reference mark (￼ - انظر: … القاهرة - مصر): not an aside; it stays as written
+          if (!text.slice(0, a).replace(/[\uFFFC\s\u00A0]/g, '')) continue;
           if (!/\s/.test(inner) && !/[ \u00A0]/.test(text[a - 1])) continue;        // للوجود- في- العالم
           if (!/\s/.test(inner) && text.length < 300 && re('(^|[ \u00A0،(])(دار|ط[{D}]|مطبعة|منشورات|مكتبة)[ \u00A0،]').test(text)) continue; // a reference: بيروت - لبنان، ط1
           let a0 = a; while (a0 > 0 && /[  ]/.test(text[a0 - 1])) a0--;
