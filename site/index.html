@@ -38,19 +38,6 @@
     </form>
   </section>
 
-  <!-- إعداد أول مسؤول (يُفتح بالعنوان #setup، ويعمل مرة واحدة فقط) -->
-  <section class="view center" id="vSetup" hidden>
-    <form class="card narrow" id="fSetup">
-      <h1>إعداد أول مسؤول</h1>
-      <p class="muted small">هذه الصفحة تعمل مرة واحدة فقط، لإنشاء حساب المسؤول الأول. رمز الإعداد هو رمز الدخول المحفوظ في أسرار Supabase.</p>
-      <label>الاسم<input id="sName" required></label>
-      <label>الإيميل<input type="email" id="sEmail" required></label>
-      <label>رمز الإعداد<input type="password" id="sCode" required></label>
-      <p class="err" id="sErr" hidden></p>
-      <button class="btn primary wide" type="submit">متابعة</button>
-    </form>
-  </section>
-
   <!-- تعيين كلمة السر: بعد فتح رابط الدعوة أو رابط الدخول الجديد، أو من زر «تغيير كلمة السر» -->
   <section class="view center" id="vSetPw" hidden>
     <form class="card narrow" id="fSetPw">
@@ -102,7 +89,7 @@
 <script>
 (function () {
   const T = window.Tajdid, sb = T.sb, $ = (id) => document.getElementById(id);
-  const views = ['vLoading', 'vLogin', 'vSetup', 'vSetPw', 'vMsg', 'vHome', 'vUsers'];
+  const views = ['vLoading', 'vLogin', 'vSetPw', 'vMsg', 'vHome', 'vUsers'];
   let me = null;
 
   function show(v) { views.forEach((x) => { $(x).hidden = x !== v; }); $('bar').hidden = !['vHome', 'vUsers'].includes(v); }
@@ -172,18 +159,6 @@
     const { error } = await sb.auth.signInWithPassword({ email: $('lEmail').value.trim(), password: $('lPw').value });
     if (error) return err('lErr', /banned/i.test(error.message) ? 'هذا الحساب معطّل. تواصل مع المسؤول.' : 'الإيميل أو كلمة السر غير صحيحة.');
     route();
-  });
-
-  $('fSetup').addEventListener('submit', async (ev) => {
-    ev.preventDefault(); err('sErr');
-    try {
-      const l = await T.adminCall('bootstrap', { name: $('sName').value, email: $('sEmail').value, code: $('sCode').value });
-      await sb.auth.signOut();
-      const { error } = await sb.auth.verifyOtp({ token_hash: l.token, type: l.kind });
-      if (error) throw new Error(error.message);
-      history.replaceState(null, '', location.pathname);
-      openSetPw(false);
-    } catch (e) { err('sErr', e.message); }
   });
 
   $('btnOut').onclick = async () => { await sb.auth.signOut(); location.replace('index.html'); };
@@ -260,7 +235,6 @@
 
   // يُستدعى عند فتح الصفحة وعند تغيّر العنوان بعد # (مثلاً لصق رابط دعوة في التبويب نفسه)
   async function start() {
-    if (location.hash === '#setup') { show('vSetup'); return; }
     if (await fromLink()) return;
     route();
   }
