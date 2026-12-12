@@ -1,5 +1,5 @@
 // خادم إدارة المستخدمين لموقع أدوات مركز تجديد.
-// - كل العمليات للمسؤول فقط، ما عدا «bootstrap» (إنشاء أول مسؤول) المحمي برمز ACCESS_CODE ولا يعمل إلا مرة واحدة.
+// - كل العمليات للمسؤول فقط (مستخدم داخل بحسابه ودوره مسؤول).
 // - لا يرسل إيميلات: يعيد رمز الرابط، والصفحة تبني الرابط والمسؤول يرسله بنفسه.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -16,12 +16,6 @@ const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-function sameCode(a: string, b: string) {
-  if (!a || !b || a.length !== b.length) return false;
-  let d = 0;
-  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return d === 0;
-}
 const cleanEmail = (e: unknown) => String(e ?? "").trim().toLowerCase();
 const okEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
@@ -32,11 +26,6 @@ async function linkFor(email: string, kind: "invite" | "magiclink") {
   return { user_id: data.user.id, token: data.properties.hashed_token, kind };
 }
 
-async function adminCount() {
-  const { count } = await admin.from("profiles").select("id", { count: "exact", head: true }).eq("role", "admin").eq("disabled", false);
-  return count ?? 0;
-}
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
@@ -45,20 +34,6 @@ Deno.serve(async (req) => {
   const action = String(body.action ?? "");
 
   try {
-    // إنشاء أول مسؤول: مرة واحدة فقط، وبرمز الدخول الموجود في أسرار Supabase
-    if (action === "bootstrap") {
-      const expected = (Deno.env.get("ACCESS_CODE") ?? "").trim();
-      if (!sameCode(String(body.code ?? "").trim(), expected)) return json({ error: "رمز الإعداد غير صحيح" }, 401);
-      if (await adminCount() > 0) return json({ error: "يوجد مسؤول من قبل. اطلب منه رابط دخول." }, 409);
-      const email = cleanEmail(body.email);
-      if (!okEmail(email)) return json({ error: "الإيميل غير صحيح" }, 400);
-      const { data: found } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
-      const l = await linkFor(email, found ? "magiclink" : "invite");
-      const { error } = await admin.from("profiles").upsert({ id: l.user_id, email, name: String(body.name ?? "").trim(), role: "admin", tools: TOOLS, disabled: false });
-      if (error) throw new Error(error.message);
-      return json(l);
-    }
-
     // باقي العمليات: يجب أن يكون الطالب مسؤولاً فعّالاً
     const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
     const { data: u } = await admin.auth.getUser(token);
