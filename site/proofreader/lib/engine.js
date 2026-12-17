@@ -205,6 +205,13 @@
   }
 
   const RULES = [
+    // first, so the spacing and page rules don't take the span «المرجع السابق، ص 63.» that it rewrites whole («المصدر نفسه.»)
+    { id: 'ibid', auto: true, no: 29, name: '(المصدر نفسه) و(مصدر سابق)', scope: 'notes', why: 'تُكتب (المصدر نفسه) للمصدر المكرر مباشرة، و(مصدر سابق) لمصدر ورد قبل عدة هوامش، ثم فاصلة ورقم الصفحة. والهامش الذي يبدأ بـ(المرجع السابق) دون مؤلف ولا عنوان يحيل إلى الهامش الذي قبله، فهو (المصدر نفسه)، وإن كانت الصفحة نفسها حُذف رقمها: (المصدر نفسه.).',
+      find: (text, ctx) => ibidSame(text, ctx).concat([
+        ...simple(/نفس المصدر|نفس المرجع|المرجع نفسه|(?<![\u0621-\u064A])م(?:[ \u00A0]*\.[ \u00A0]*|[ \u00A0]+)ن(?![\u0621-\u064A])\.?/g, () => 'المصدر نفسه')(text),
+        ...simple(/(?<![\u0621-\u064A])(?:مرجع سابق|المرجع السابق|المصدر السابق)(?![\u0621-\u064A])/g, () => 'مصدر سابق')(text),
+        ...simple(/(?<=المصدر نفسه|نفس المصدر|المرجع نفسه|مصدر سابق|مرجع سابق)[ \u00A0]*[,،]?[ \u00A0]*(?=ص\s*[0-9\u0660-\u0669\u06F0-\u06F9])/g, () => '، ')(text)
+      ].filter((e, _, all) => !ibidSame(text, ctx).some(x => x.start < e.end && x.end > e.start) && e)) },
     // قرار بشار (16/11/2026): سطر الكلمات المفتاحية تفصل بين كلماته شرطة بمسافتين: (وثيقة حقوق الإنسان 1789 - نظام الرق - النظم الإقطاعية)
     { id: 'dash-list', auto: true, no: 8, name: 'الشرطة في سطر الكلمات المفتاحية', why: 'تُفصل الكلمات المفتاحية بشرطة قصيرة بين مسافتين: وثيقة حقوق الإنسان 1789 - نظام الرق - النظم الإقطاعية.',
       find: text => {
@@ -616,12 +623,6 @@
     { id: 'abbr', auto: true, no: 29, name: 'الاختصارات في الهوامش', scope: 'notes', why: 'تُكتب الاختصارات ملاصقة للرقم: ط1، ع102، مج2، ج1.',
       // «ط: 1427هـ» is a printing year, not an edition number: left alone
       find: simple(re('(?<![{LH}(])(ط|ع|مج|ج)(?:[ \\u00A0]*[.:][ \\u00A0]*|[ \\u00A0]+)(?=[{D}])(?!(?<=ط[^{D}]*)[{D}]{3})'), m => m[1]) },
-    { id: 'ibid', auto: true, no: 29, name: '(المصدر نفسه) و(مصدر سابق)', scope: 'notes', why: 'تُكتب (المصدر نفسه) للمصدر المكرر مباشرة، و(مصدر سابق) لمصدر ورد قبل عدة هوامش، ثم فاصلة ورقم الصفحة.',
-      find: text => [
-        ...simple(/نفس المصدر|نفس المرجع|المرجع نفسه|(?<![\u0621-\u064A])م(?:[ \u00A0]*\.[ \u00A0]*|[ \u00A0]+)ن(?![\u0621-\u064A])\.?/g, () => 'المصدر نفسه')(text),
-        ...simple(/(?<![\u0621-\u064A])(?:مرجع سابق|المرجع السابق|المصدر السابق)(?![\u0621-\u064A])/g, () => 'مصدر سابق')(text),
-        ...simple(/(?<=المصدر نفسه|نفس المصدر|المرجع نفسه|مصدر سابق|مرجع سابق)[ \u00A0]*[,،]?[ \u00A0]*(?=ص\s*[0-9\u0660-\u0669\u06F0-\u06F9])/g, () => '، ')(text)
-      ] },
     // (ينظر) ← (انظر) في الهوامش نُقلت إلى الذكاء الاصطناعي (قرار بشار، 25/11/2026): المحرك لا يميّز الإحالة من الجملة العادية (التي يُنظر إليها).
     { id: 'fn-space', auto: true, no: 29, name: 'موضع رقم الهامش', why: 'يلتصق رقم الهامش بالكلمة التي قبله دون مسافة، ويأتي قبل النقطة.',
       find: text => {
@@ -923,6 +924,26 @@
   const CURLY_RULE = RULES.find(r => r.id === 'quote-curly');
 
   // Find rule groups in one paragraph's text. Each group: { rule, edits:[{start,end,repl,rule}], lo, hi, before, after }
+  // قرار بشار (17/12/2026، ملاحظة المدقق على المقال الرابع): هامش يبدأ بـ(مصدر سابق/المرجع السابق) دون مؤلف ولا عنوان قبلها لا يحيل
+  //  إلا إلى الهامش الذي قبله مباشرة، فهو (المصدر نفسه): «- المرجع السابق، ص212» ← «- المصدر نفسه، ص212»؛ وإن كانت الصفحة نفسها
+  //  التي في الهامش السابق تُحذف: «- المرجع السابق، ص238.» بعد «...، ص238.» ← «- المصدر نفسه.». ويبقى (مصدر سابق) بعد المؤلف أو العنوان
+  const pagesOf = t => { const m = t && t.match(re('(?:ص{1,2}[ \\u00A0]*[.:]?[ \\u00A0]*)?([{D}]+(?:[ \\u00A0]*[،,\\-–][ \\u00A0]*[{D}]+)*)[ \\u00A0]*\\.?[ \\u00A0]*$', 'u'));
+    return m ? m[1].replace(re('[^{D}]+'), ' ').trim() : null; };
+  function ibidSame(text, ctx) {
+    const m = text.match(re('^([ \\u00A0\\-–.' + FN + OB + ']*)(مصدر سابق|مرجع سابق|المرجع السابق|المصدر السابق)(?![{L}])', 'u'));
+    if (!m) return [];
+    const start = m[1].length, end = start + m[2].length, rest = text.slice(end);
+    // only a page (or nothing) may follow: «مصدر سابق، ج2، ص5» or a title after it is left alone
+    if (!re('^[ \\u00A0]*(?:[،,:][ \\u00A0]*)?(?:ص{1,2}[ \\u00A0]*[.:]?[ \\u00A0]*)?[{D}\\s،,\\-–]*\\.?[ \\u00A0]*$', 'u').test(rest)) return [];
+    const here = pagesOf(rest), prev = ctx && ctx.prevNote ? pagesOf(ctx.prevNote) : null;
+    if (here && prev && here === prev) {
+      let e = text.length; while (e > end && /[ \u00A0]/.test(text[e - 1])) e--;
+      return [{ start, end: e, repl: 'المصدر نفسه.' }];
+    }
+    const sep = rest.match(re('^[ \\u00A0]*[،,:]?[ \\u00A0]*(?=ص|[{D}])', 'u'));
+    return [{ start, end: end + (sep ? sep[0].length : 0), repl: 'المصدر نفسه' + (sep ? '، ' : '') }];
+  }
+
   function findGroups(text0, ctx) {
     const curly = curlyPairs(text0);
     let text = text0;
@@ -933,7 +954,7 @@
     // spelling rules leave quotations alone, but a short quoted term (up to four words, which rule 13 puts in
     // parentheses) is the author's own wording and gets them
     pr.longQuotes = pr.quotes.filter(([a, b]) => text.slice(a + 1, b).trim().split(/\s+/).length > 4);
-    const rctx = { straightPairs: pr.straight, lexicon: ctx.lexicon, inNotes: !!ctx.inNotes };
+    const rctx = { straightPairs: pr.straight, lexicon: ctx.lexicon, inNotes: !!ctx.inNotes, prevNote: ctx.prevNote || null };
     // dictionary exceptions: whole words the engine must leave as written
     const exRanges = [];
     for (const w of EXCEPT) for (const m of text.matchAll(re('(?<![{LH}])[وف]?[بلك]?(?:ال)?' + fuzzy(w) + '(?![{LH}])'))) exRanges.push([m.index, m.index + m[0].length - 1]);
@@ -992,6 +1013,7 @@
     const rp = readParagraph(p);
     if (!rp) return;
     const { groups, warnings } = findGroups(rp.text, ctx);
+    if (ctx.inNotes) ctx.prevNote = rp.text;
     ctx.warnings.push(...warnings);
     groups.forEach(g => ctx.changes.push({ where: ctx.where, rule: g.rule, before: g.before, after: g.after }));
     const edits = groups.flatMap(g => g.edits);
@@ -1049,8 +1071,10 @@
       if (rp) raw.push({ key, where, inNotes, text: rp.text });
     });
     const lexicon = buildLexicon(raw.map(r => r.text));
+    let prevNote = null;
+    raw.forEach(r => { if (r.inNotes) { r.prevNote = prevNote; prevNote = r.text; } });
     const paras = raw.map(r => {
-      const g = findGroups(r.text, { opts, where: r.where, inNotes: r.inNotes, lexicon });
+      const g = findGroups(r.text, { opts, where: r.where, inNotes: r.inNotes, lexicon, prevNote: r.prevNote });
       return Object.assign(r, { groups: g.groups, warnings: g.warnings, quran: g.quran });
     });
     return { paras, lexicon };

@@ -726,7 +726,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   const sig = g => g.rule.id + '|' + g.edits.map(e => e.start + ':' + e.end + ':' + e.repl).join(',');
   // fresh: the document is being opened, so a correction met for the first time from an automatic rule is accepted at once
   function scan(para, keep, fresh) {
-    const r = E.findGroups(para.base, { opts: opts(), where: para.where, inNotes: para.inNotes, lexicon: st.lexicon });
+    const r = E.findGroups(para.base, { opts: opts(), where: para.where, inNotes: para.inNotes, lexicon: st.lexicon, prevNote: para.prevNote });
     para.groups = r.groups.filter(g => DICT_IDS.has(g.rule.id) || !st.off.has(g.rule.id)).map(g => {
       const old = keep && keep.get(sig(g));
       if (old) return Object.assign(g, { id: 'g' + (++st.gid), status: old.status, reason: old.reason || '', auto: !!old.auto });
@@ -738,7 +738,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   function load(buf, name, sample, saved) {
     return E.loadDocx(JSZip, buf.slice(0), opts(), xml).then(res => {
       st.buf = buf; st.name = name; st.sample = sample; st.lexicon = res.lexicon; st.undo = []; st.redo = []; st.sel = null; st.editing = null;
-      st.paras = res.paras.map(p => ({ key: p.key, where: p.where, inNotes: p.inNotes, orig: p.text, base: p.text, manual: false, groups: [], quran: [], warnings: [] }));
+      st.paras = res.paras.map(p => ({ key: p.key, where: p.where, inNotes: p.inNotes, prevNote: p.prevNote || null, orig: p.text, base: p.text, manual: false, groups: [], quran: [], warnings: [] }));
       st.byKey = new Map(st.paras.map(p => [p.key, p]));
       // a saved document: restore manual edits first, then the decisions (matched by each correction's signature)
       const keep = saved ? new Map(saved.map(s => [s.key, s])) : null;
