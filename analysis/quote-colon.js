@@ -15,7 +15,8 @@ for (const wd of wds) {
       if (!p.a || !p.b) continue;
       let g; try { g = E.findGroups(p.a, { opts: { translated: false }, where: p.part === 'notes' ? 'n' : 'b', inNotes: p.part === 'notes', lexicon: lex }); } catch (e) { continue; }
       for (const gr of g.groups) {
-        if (gr.rule.id !== 'quote-type') continue;
+        // only the short phrases rule 13 turns into parentheses (not «» ↔ "" mark changes)
+        if (gr.rule.id !== 'quote-type' || !gr.edits.some(e => e.repl.includes('('))) continue;
         const lo = Math.min(...gr.edits.map(e => e.start)), hi = Math.max(...gr.edits.map(e => e.end));
         const inner = p.a.slice(lo + 1, hi - 1);
         const before = p.a.slice(Math.max(0, lo - 3), lo), after = p.a.slice(hi, hi + 3);
@@ -34,7 +35,7 @@ for (const wd of wds) {
         }
         const key = (r.guide || '?') + '|' + ctx;
         bump(key, v);
-        if (ctx !== 'other') { ex[key] = ex[key] || []; if (ex[key].length < 40) ex[key].push(v + ' | ' + r.name.slice(0, 30) + ' | ' + p.a.slice(Math.max(0, lo - 30), hi + 15)); }
+        if (ctx !== 'other') { ex[key] = ex[key] || []; if (ex[key].length < 80) ex[key].push(v + ' | ' + r.name.slice(0, 30) + ' | ' + p.a.slice(Math.max(0, lo - 30), hi + 15)); }
       }
     }
   }
