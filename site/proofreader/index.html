@@ -184,6 +184,7 @@
     return r.warnings.flatMap((w) => w.at || []);
   };
   const KIND = { open: 'فُتحت ولم تُغلق', close: 'أُغلقت ولم تُفتح', lone: 'بلا مقابل' };
+  const convHint = (p) => (p.conv && p.conv.length ? ' أقواس من المحرك: ' + p.conv.map((t) => '«' + t + '»').join('، ') : '');
   function loneHint(st, p) {
     if (p.lone === undefined) p.lone = loneOf(st, p, p.text);
     if (!p.lone.length) return '';
@@ -284,7 +285,11 @@
       const res = await E.loadDocx(JSZip, buf.slice(0), { translated: false }, xml);
       const st = { lexicon: res.lexicon, paras: res.paras.map((p, i) => {
         const eng = p.groups.filter((g) => !OFF.has(g.rule.id)).flatMap((g) => g.edits.map((e) => Object.assign({}, e, { rule: g.rule, note: null })));
-        return { n: i + 1, key: p.key, where: p.where, inNotes: p.inNotes, orig: p.text, eng, text: E.applyEdits(p.text, eng), ai: [] };
+        // قرار بشار (17/12/2026): ما حوّله المحرك من تنصيص إلى قوسين (القاعدة 13) يُخبَر به الذكاء الاصطناعي ليعيده تنصيصاً إن كان قولاً منقولاً
+        const conv = p.groups.filter((g) => !OFF.has(g.rule.id) && g.rule.id === 'quote-type' && g.edits.some((e) => e.repl.includes('(')))
+          .map((g) => { const lo = Math.min(...g.edits.map((e) => e.start)), hi = Math.max(...g.edits.map((e) => e.end)); return p.text.slice(lo + 1, hi - 1).trim(); })
+          .filter((t) => t && !/[\[\]]/.test(t));
+        return { n: i + 1, key: p.key, where: p.where, inNotes: p.inNotes, orig: p.text, eng, text: E.applyEdits(p.text, eng), ai: [], conv };
       }) };
       const words = st.paras.reduce((n, p) => n + (p.orig.match(/\S+/g) || []).length, 0);
       const ins = await sb.from('documents').insert({ name: f.name, status: 'processing', words, model: MODEL }).select('id').single();
@@ -298,7 +303,7 @@
       const worker = async () => {
         while (!stopped && next < bs.length) {
           const b = bs[next++];
-          const text = b.map((p) => '[' + p.n + (p.inNotes ? ' هامش' : '') + loneHint(st, p) + '] ' + p.text).join('\n\n');
+          const text = b.map((p) => '[' + p.n + (p.inNotes ? ' هامش' : '') + loneHint(st, p) + convHint(p) + '] ' + p.text).join('\n\n');
           try {
             const r = await callAi(system, text);
             cost += costOf(r.usage || {});
