@@ -259,7 +259,9 @@
       // قرار بشار (18/11/2026): «د.» للرجل والمرأة: دة. أميرة ← د. أميرة
       find: text => [...simple(re('(?<![{LH}])د\\.(?=[{L}]{3})'), () => 'د. ')(text), ...simple(re('(?<![{LH}])دة\\.[ \\u00A0]*(?=[{L}]{3})'), () => 'د. ')(text)] },
     { id: 'sp-before', auto: true, no: 7, name: 'مسافة قبل علامة الترقيم', why: 'علامة الترقيم تلتصق بالكلمة التي قبلها.',
-      find: simple(/(?<![A-Za-z\/—–_=])[ \u00A0]+(?=[،؛:!؟.,;])(?!\.\.)/g, () => '') }, // not after Latin text, URLs or ——— in bibliographies: proofreaders leave those
+      // not after Latin text, URLs or ——— in bibliographies: proofreaders leave those; but an Arabic mark (؟ ، ؛) after a Latin
+      //  word in the Arabic text still loses the space (قرار بشار 17/12/2026، المقال الرابع: حرية الضمير Freedom of conscience ؟)
+      find: text => [...simple(/(?<![A-Za-z\/—–_=])[ \u00A0]+(?=[،؛:!؟.,;])(?!\.\.)/g, () => '')(text), ...simple(/(?<=[A-Za-z])[ \u00A0]+(?=[؟،؛])/g, () => '')(text)] },
     { id: 'sp-after', auto: true, no: 7, name: 'مسافة بعد علامة الترقيم', why: 'تُفصل علامة الترقيم بمسافة واحدة عن الكلمة التي تليها.',
       find: (text, ctx) => [
         ...simple(re('[،؛؟!:](?=[{L}«“(])'), m => m[0] + ' ')(text),
@@ -329,6 +331,13 @@
           if (j < b && j > i) out.push({ start: j, end: b, repl: '' });
         }
         for (const [a, b] of ctx.straightPairs) {
+          // قرار بشار (17/12/2026، المقال الرابع): العلامة الافتتاحية الملتصقة بالكلمة قبلها وبعدها مسافة، والختامية قبلها مسافة
+          //  وليس بعدها حرف، اقتباسٌ وُضعت مسافتاه في الداخل: هو" أهمّ ... الدنيا ". ← هو "أهمّ ... الدنيا".
+          if (QL.test(text[a - 1] || '') && / /.test(text[a + 1] || '') && QL.test(text[a + 2] || '') && / /.test(text[b - 1] || '')
+              && QL.test(text[b - 2] || '') && !QL.test(text[b + 1] || '')) {
+            out.push({ start: a, end: a + 2, repl: ' "' }, { start: b - 1, end: b, repl: '' });
+            continue;
+          }
           if (gluedPair(text, a, b)) continue;
           let i = a + 1; while (text[i] === ' ' || text[i] === '\u00A0') i++;
           if (i > a + 1 && i < b) out.push({ start: a + 1, end: i, repl: '' });
@@ -434,7 +443,8 @@
       // in a keywords line the dash rule rewrites the whole « - » (لغة _  القرآن): two edits side by side would glue the dash to the next word,
       // so only there are the spaces next to a dash left to it
       find: text => {
-        const out = simple(/(?<=\S)[ \u00A0]{2,}(?=\S)/g, () => ' ')(text);
+        // spaces between «ص» and the page number all go (rule page): «ص  2606» ← «ص2606», not «ص 2606» (المقال الرابع، 17/12/2026)
+        const out = simple(/(?<=\S)[ \u00A0]{2,}(?=\S)/g, () => ' ')(text).filter(e => !(re('(?<![{LH}(])صص?[.:]?$').test(text.slice(0, e.start)) && re('^[.:]?[ \u00A0]*[{D}]').test(text.slice(e.end))));
         if (!out.length || !RULES.find(r => r.id === 'dash-list').find(text).length) return out;
         return out.filter(e => !/[-\u2013\u2014_]/.test((text[e.start - 1] || '') + (text[e.end] || '')));
       } },
