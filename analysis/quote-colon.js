@@ -13,7 +13,7 @@ for (const wd of wds) {
     const lex = E.buildLexicon(r.paras.map(p => p.a));
     for (const p of r.paras) {
       if (!p.a || !p.b) continue;
-      let g; try { g = E.findGroups(p.a, { opts: { translated: false }, where: p.notes ? 'n' : 'b', inNotes: !!p.notes, lexicon: lex }); } catch (e) { continue; }
+      let g; try { g = E.findGroups(p.a, { opts: { translated: false }, where: p.part === 'notes' ? 'n' : 'b', inNotes: p.part === 'notes', lexicon: lex }); } catch (e) { continue; }
       for (const gr of g.groups) {
         if (gr.rule.id !== 'quote-type') continue;
         const lo = Math.min(...gr.edits.map(e => e.start)), hi = Math.max(...gr.edits.map(e => e.end));
