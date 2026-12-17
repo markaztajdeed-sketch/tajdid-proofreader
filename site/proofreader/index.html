@@ -162,9 +162,19 @@
     if (inQ.some((x) => bare(p.text.slice(x.start, x.end)) !== bare(x.repl)) && !quoteOk(c)) return 'داخل اقتباس (غير الأخطاء الواضحة)';
     // الآية: تُغيَّر أقواسها وتخريجها فقط، لا حرف ولا حركة من نصها
     if (edits.some((x) => hit(x.start, Math.max(x.end, x.start + 1), rg.verse) && !(VERSE_MARKS.test(p.text.slice(x.start, x.end)) && VERSE_MARKS.test(x.repl)))) return 'داخل آية';
-    if (p.ai.some((o) => o.some((x) => edits.some((y) => y.start <= x.end && y.end >= x.start)))) return 'يتداخل مع تصحيح آخر';
+    if (p.ai.some((o) => o.some((x) => !x.commentOnly && edits.some((y) => y.start <= x.end && y.end >= x.start)))) return 'يتداخل مع تصحيح آخر';
     p.ai.push(edits);
     return null;
+  }
+
+  // قرار بشار (17/12/2026): الاقتراح الأسلوبي يظهر تعليقاً في وورد في موضعه، دون أي تغيير في النص
+  function styleNote(st, c) {
+    const p = st.paras[c.p - 1]; if (!p || !c.comment) return;
+    const i = p.text.indexOf(c.find); if (i < 0 || p.text.indexOf(c.find, i + 1) >= 0) return;
+    const s = i, e = i + c.find.length;
+    if (p.ai.some((o) => o.some((x) => x.start < e && x.end > s))) return;
+    const rule = { author: 'الذكاء الاصطناعي' };
+    p.ai.push([{ start: s, end: e, repl: c.find, commentOnly: true, rule, note: 'الذكاء الاصطناعي · اقتراح أسلوبي (لم يُغيَّر النص)\n' + c.comment }]);
   }
 
   function batches(st) {
@@ -253,7 +263,7 @@
             for (const c of list) {
               const why = place(st, c);
               if (!why) accepted.push({ p: c.p, find: c.find, replace: c.replace, type: c.type || '', why: c.why || '' });
-              else if (why === 'style') style.push({ p: c.p, find: c.find, comment: c.comment });
+              else if (why === 'style') { style.push({ p: c.p, find: c.find, comment: c.comment }); styleNote(st, c); }
               else dropped++;
             }
           } catch (e) {

@@ -1196,6 +1196,10 @@
       }
       return e;
     });
+    // a comment-only edit (commentOnly: a style suggestion, قرار بشار 17/12/2026) changes no text: it only marks where its comment goes
+    const cmAt = new Array(text.length).fill(null);
+    for (const e of edits) if (e.commentOnly && e.note && !ctx.opts.clean) for (let i = e.start; i < e.end; i++) cmAt[i] = e;
+    edits = edits.filter(e => !e.commentOnly);
     if (!ctx.opts.clean) edits = wholeWords(segs, text, edits);
     const delAt = new Array(text.length).fill(null);
     const insAt = new Map();
@@ -1268,9 +1272,9 @@
         const after = here.filter(e => e === de);
         nodes.push(...insNodes(rPr, here.filter(e => e !== de)));
         let j = i + 1;
-        while (j < end && delAt[j] === de && !mine(j)) j++;
+        while (j < end && delAt[j] === de && !mine(j) && (de !== null || cmAt[j] === cmAt[i])) j++;
         const str = text.slice(i, j);
-        if (de === null) nodes.push(run(withRtl(doc, rPr, str, text, i, j, true), str, 't'));
+        if (de === null) { const r = run(withRtl(doc, rPr, str, text, i, j, true), str, 't'); if (cmAt[i]) note(cmAt[i], r); nodes.push(r); }
         else if (!ctx.opts.clean) { const m = mark('del', de.rule); m.appendChild(run(rPr, str, 'delText')); note(de, m); nodes.push(m); }
         if (after.length) nodes.push(...insNodes(rPr, after));
         i = j;
