@@ -177,6 +177,50 @@
     p.ai.push([{ start: s, end: e, repl: c.find, commentOnly: true, rule, note: 'الذكاء الاصطناعي · اقتراح أسلوبي (لم يُغيَّر النص)\n' + c.comment }]);
   }
 
+  // قرار بشار (17/12/2026، المقال الرابع): المحرك يكتشف علامة التنصيص أو القوس الذي لم يُغلق (أو أُغلق ولم يُفتح)، فيُخبَر الذكاء
+  //  الاصطناعي بذلك ليصلحه في موضعه، وما يبقى بعده يظهر تعليقاً في وورد
+  const loneOf = (st, p, text) => {
+    const r = E.findGroups(text, { where: p.where, inNotes: p.inNotes, opts: { translated: false }, lexicon: st.lexicon });
+    return r.warnings.flatMap((w) => w.at || []);
+  };
+  const KIND = { open: 'فُتحت ولم تُغلق', close: 'أُغلقت ولم تُفتح', lone: 'بلا مقابل' };
+  function loneHint(st, p) {
+    if (p.lone === undefined) p.lone = loneOf(st, p, p.text);
+    if (!p.lone.length) return '';
+    return ' تنبيه: ' + [...new Set(p.lone.map((a) => (a.mark === '"' && a.sure === false ? 'علامة تنصيص (") ناقصة أو زائدة' : 'العلامة «' + a.mark + '» ' + KIND[a.kind])))].join('، ');
+  }
+  function loneNotes(st) {
+    let n = 0;
+    for (const p of st.paras) {
+      if (p.lone === undefined) p.lone = loneOf(st, p, p.text);
+      if (!p.lone.length) continue;
+      const fixes = p.ai.flat().filter((x) => !x.commentOnly);
+      const left = loneOf(st, p, E.applyEdits(p.text, fixes));
+      if (!left.length) continue;
+      const rule = { author: 'المحرك' };
+      const taken = (s, e) => p.ai.some((o) => o.some((x) => x.start < e && x.end > s));
+      const first = () => { const m = p.text.match(/\S+/); return m ? [m.index, m.index + m[0].length] : null; };
+      for (const a of left) {
+        let at, note;
+        if (a.mark === '"' && a.sure === false) {
+          at = first(); note = 'تنبيه المحرك: في هذه الفقرة علامة تنصيص (") ناقصة أو زائدة، فعددها فردي. راجع بداية كل اقتباس فيها ونهايته.';
+        } else {
+          // the mark's place is read again from the original pass (the AI may have shifted the text)
+          const o = p.lone.find((x) => x.mark === a.mark && x.kind === a.kind);
+          at = o ? [o.i, o.i + 1] : first();
+          note = a.kind === 'open' ? 'تنبيه المحرك: هذه العلامة «' + a.mark + '» فُتحت ولم تُغلق. حدّد أين ينتهي الكلام، أو احذفها إن كانت زائدة.'
+            : a.kind === 'close' ? 'تنبيه المحرك: هذه العلامة «' + a.mark + '» أُغلقت ولم تُفتح. حدّد أين يبدأ الكلام، أو احذفها إن كانت زائدة.'
+            : 'تنبيه المحرك: هذه العلامة «' + a.mark + '» بلا مقابل. حدّد طرفها الآخر، أو احذفها إن كانت زائدة.';
+        }
+        if (!at || taken(at[0], at[1])) at = first();
+        if (!at || taken(at[0], at[1]) || p.ai.some((o) => o.some((x) => x.note === note))) continue;
+        p.ai.push([{ start: at[0], end: at[1], repl: p.text.slice(at[0], at[1]), commentOnly: true, rule, note }]);
+        n++;
+      }
+    }
+    return n;
+  }
+
   function batches(st) {
     const out = []; let cur = [], w = 0;
     for (const p of st.paras) {
@@ -254,7 +298,7 @@
       const worker = async () => {
         while (!stopped && next < bs.length) {
           const b = bs[next++];
-          const text = b.map((p) => '[' + p.n + (p.inNotes ? ' هامش' : '') + '] ' + p.text).join('\n\n');
+          const text = b.map((p) => '[' + p.n + (p.inNotes ? ' هامش' : '') + loneHint(st, p) + '] ' + p.text).join('\n\n');
           try {
             const r = await callAi(system, text);
             cost += costOf(r.usage || {});
@@ -278,6 +322,8 @@
       await Promise.all(Array.from({ length: PARALLEL }, worker));
       if (stopped && !accepted.length) throw new Error(stopped);
       if (failed === bs.length && bs.length) throw new Error('لم يصل أي جواب من الذكاء الاصطناعي. حاول بعد قليل.');
+      // ما بقي بعد الذكاء الاصطناعي من علامات يتيمة: تعليق من المحرك في وورد (قرار بشار 17/12/2026)
+      const loneLeft = loneNotes(st);
 
       // الملف: المحرك يُطبَّق نظيفاً، ثم تُضاف تصحيحات الذكاء الاصطناعي بتعقّب التغييرات
       ui(2, 92, 'يجهّز ملف وورد…');
@@ -294,7 +340,7 @@
       const summary = {
         paras: st.paras.length, words, seconds: Math.round((Date.now() - t0) / 1000),
         engine: engineSummary(st.paras), engineTotal: st.paras.reduce((n, p) => n + p.eng.length, 0),
-        ai: accepted, style, dropped, skipped, batches: bs.length, failedBatches: failed, stopped,
+        ai: accepted, style, loneLeft, dropped, skipped, batches: bs.length, failedBatches: failed, stopped,
       };
       const path = me.id + '/' + row + '.docx';
       const up = await sb.storage.from('outputs').upload(path, blob, { contentType: DOCX, upsert: true });
@@ -330,7 +376,7 @@
     $('sumTitle').textContent = 'ملخص: ' + d.name.replace(/\.docx$/i, '');
     const stat = (v, l) => `<div><b>${esc(v)}</b>${esc(l)}</div>`;
     $('sumStats').innerHTML = stat(s.paras ?? '—', 'فقرة') + stat(s.words ?? '—', 'كلمة') + stat(s.engineTotal ?? 0, 'تصحيح للمحرك') +
-      stat((s.ai || []).length, 'تصحيح للذكاء الاصطناعي') + stat((s.style || []).length, 'اقتراح أسلوبي') +
+      stat((s.ai || []).length, 'تصحيح للذكاء الاصطناعي') + stat((s.style || []).length, 'اقتراح أسلوبي') + (s.loneLeft ? stat(s.loneLeft, 'علامة غير مغلقة (تعليق في الملف)') : '') +
       stat(s.seconds != null ? (s.seconds >= 60 ? Math.floor(s.seconds / 60) + ' د ' + (s.seconds % 60) + ' ث' : s.seconds + ' ث') : '—', 'الوقت') +
       (me.role === 'admin' && d.cost != null ? stat('$' + Number(d.cost).toFixed(2), 'الكلفة') : '');
     $('sumAi').tBodies[0].innerHTML = (s.ai || []).map((c) => `<tr><td>${esc(c.p)}</td><td><del>${esc(c.find)}</del> ← <ins>${esc(c.replace)}</ins></td><td>${esc(c.type)}</td><td>${esc(c.why)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">لا تصحيحات.</td></tr>';

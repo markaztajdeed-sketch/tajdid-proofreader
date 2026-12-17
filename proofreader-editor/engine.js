@@ -777,20 +777,23 @@
     const straight = [];
     let open = -1;
     const unbalanced = [];
+    // where each unpaired mark stands: kind open (never closed), close (never opened) or lone (curly, side unknown)
+    const lone = [];
     // with an odd number of marks, a mark shaped like a closing one (a word before it, a colon or comma after it) that would open a
     //  pair as the paragraph's first mark is the stray one: ـ توشيهيكو إيزوتسو": ولد … بجامعة "كيو" (otherwise every later pair is read inside out)
     const odd = (text.match(/"/g) || []).length % 2 === 1;
     let stray = -1;
     for (let i = 0; i < text.length; i++) if (text[i] === '"') {
-      if (open < 0 && odd && stray < 0 && !straight.length && !/[“”«]/.test(text.slice(0, i)) && QL.test(text[i - 1] || '') && /[:،,.؛)]/.test(text[i + 1] || '')) { stray = i; unbalanced.push('"'); continue; }
+      if (open < 0 && odd && stray < 0 && !straight.length && !/[“”«]/.test(text.slice(0, i)) && QL.test(text[i - 1] || '') && /[:،,.؛)]/.test(text[i + 1] || '')) { stray = i; unbalanced.push('"'); lone.push({ i, mark: '"', kind: 'close' }); continue; }
       if (open < 0) open = i; else { straight.push([open, i]); open = -1; }
     }
     const ranges = straight.map(p => [p[0], p[1]]);
-    if (open >= 0) unbalanced.push('"');
+    // the last mark left open is only a guess at which one is wrong (any earlier mark may be the stray one): sure false
+    if (open >= 0) { unbalanced.push('"'); lone.push({ i: open, mark: '"', kind: 'open', sure: false }); }
     // curly marks pair by the side they stick to, since authors type them either way round (see curlyAll)
     const cp = curlyAll(text), inCp = new Set(cp.flat());
     cp.forEach(p => ranges.push(p));
-    for (let i = 0; i < text.length; i++) if ((text[i] === '“' || text[i] === '”') && !inCp.has(i)) unbalanced.push(text[i]);
+    for (let i = 0; i < text.length; i++) if ((text[i] === '“' || text[i] === '”') && !inCp.has(i)) { unbalanced.push(text[i]); lone.push({ i, mark: text[i], kind: 'lone' }); }
     const pairs = [['«', '»'], ['(', ')'], ['[', ']']];
     const quran = [];
     const brackets = [];
@@ -798,14 +801,14 @@
       const st = [];
       for (let i = 0; i < text.length; i++) {
         if (text[i] === o) st.push(i);
-        else if (text[i] === c) { if (st.length) { const a = st.pop(); if (o !== '(' && o !== '[') ranges.push([a, i]); else brackets.push([a, i]); } else unbalanced.push(c); }
+        else if (text[i] === c) { if (st.length) { const a = st.pop(); if (o !== '(' && o !== '[') ranges.push([a, i]); else brackets.push([a, i]); } else { unbalanced.push(c); lone.push({ i, mark: c, kind: 'close' }); } }
       }
-      if (st.length) unbalanced.push(o);
+      if (st.length) { unbalanced.push(o); st.forEach(i => lone.push({ i, mark: o, kind: 'open' })); }
     }
     // Quran ornate brackets: either orientation, paired in order
     let q = -1;
     for (let i = 0; i < text.length; i++) if (text[i] === '\uFD3F' || text[i] === '\uFD3E') { if (q < 0) q = i; else { quran.push([q, i]); q = -1; } }
-    if (q >= 0) unbalanced.push('﴿');
+    if (q >= 0) { unbalanced.push('﴿'); lone.push({ i: q, mark: text[q], kind: 'open' }); }
     // Verses written before the ornate brackets were used: {…} and ((…)) hold Quran text, and so does a quotation
     // that follows «تعالى» (or «عزّ وجلّ»...) or is followed by a sura citation such as (البقرة: 5) or [النساء: 95].
     const AR = /[ء-ي]/;
@@ -862,7 +865,7 @@
       if (CITE.test(text.slice(i + 1, i + 50))) { const a = text.lastIndexOf('"', i - 1); if (a >= 0 && i - a < 600 && AR.test(text.slice(a, i))) quran.push([a, i]); }
     }
     const seen = new Set();
-    return { straight, quotes: ranges, quran: quran.filter(r => !seen.has(r + '') && seen.add(r + '')).sort((x, y) => x[0] - y[0]), unbalanced };
+    return { straight, quotes: ranges, quran: quran.filter(r => !seen.has(r + '') && seen.add(r + '')).sort((x, y) => x[0] - y[0]), unbalanced, lone: lone.sort((x, y) => x.i - y.i) };
   }
 
   // an edit that removes all the space between a verse's brackets and the text around it («تعالى: "…"» → «تعالى:"…"»);
@@ -926,7 +929,7 @@
     if (curly.length) { const t = text0.split(''); curly.forEach(([a, b]) => { t[a] = '"'; t[b] = '"'; }); text = t.join(''); }
     const pr = pairRanges(text);
     const warnings = [];
-    if (pr.unbalanced.length) warnings.push({ where: ctx.where, kind: 'unbalanced', marks: [...new Set(pr.unbalanced)].join(' '), snippet: snippet(text, 0, 0) });
+    if (pr.unbalanced.length) warnings.push({ where: ctx.where, kind: 'unbalanced', marks: [...new Set(pr.unbalanced)].join(' '), at: pr.lone, snippet: snippet(text, 0, 0) });
     // spelling rules leave quotations alone, but a short quoted term (up to four words, which rule 13 puts in
     // parentheses) is the author's own wording and gets them
     pr.longQuotes = pr.quotes.filter(([a, b]) => text.slice(a + 1, b).trim().split(/\s+/).length > 4);
