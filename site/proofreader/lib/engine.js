@@ -259,7 +259,9 @@
       // قرار بشار (18/11/2026): «د.» للرجل والمرأة: دة. أميرة ← د. أميرة
       find: text => [...simple(re('(?<![{LH}])د\\.(?=[{L}]{3})'), () => 'د. ')(text), ...simple(re('(?<![{LH}])دة\\.[ \\u00A0]*(?=[{L}]{3})'), () => 'د. ')(text)] },
     { id: 'sp-before', auto: true, no: 7, name: 'مسافة قبل علامة الترقيم', why: 'علامة الترقيم تلتصق بالكلمة التي قبلها.',
-      find: simple(/(?<![A-Za-z\/—–_=])[ \u00A0]+(?=[،؛:!؟.,;])(?!\.\.)/g, () => '') }, // not after Latin text, URLs or ——— in bibliographies: proofreaders leave those
+      // not after Latin text, URLs or ——— in bibliographies: proofreaders leave those; but an Arabic mark (؟ ، ؛) after a Latin
+      //  word in the Arabic text still loses the space (قرار بشار 17/12/2026، المقال الرابع: حرية الضمير Freedom of conscience ؟)
+      find: text => [...simple(/(?<![A-Za-z\/—–_=])[ \u00A0]+(?=[،؛:!؟.,;])(?!\.\.)/g, () => '')(text), ...simple(/(?<=[A-Za-z])[ \u00A0]+(?=[؟،؛])/g, () => '')(text)] },
     { id: 'sp-after', auto: true, no: 7, name: 'مسافة بعد علامة الترقيم', why: 'تُفصل علامة الترقيم بمسافة واحدة عن الكلمة التي تليها.',
       find: (text, ctx) => [
         ...simple(re('[،؛؟!:](?=[{L}«“(])'), m => m[0] + ' ')(text),
@@ -329,6 +331,13 @@
           if (j < b && j > i) out.push({ start: j, end: b, repl: '' });
         }
         for (const [a, b] of ctx.straightPairs) {
+          // قرار بشار (17/12/2026، المقال الرابع): العلامة الافتتاحية الملتصقة بالكلمة قبلها وبعدها مسافة، والختامية قبلها مسافة
+          //  وليس بعدها حرف، اقتباسٌ وُضعت مسافتاه في الداخل: هو" أهمّ ... الدنيا ". ← هو "أهمّ ... الدنيا".
+          if (QL.test(text[a - 1] || '') && / /.test(text[a + 1] || '') && QL.test(text[a + 2] || '') && / /.test(text[b - 1] || '')
+              && QL.test(text[b - 2] || '') && !QL.test(text[b + 1] || '')) {
+            out.push({ start: a, end: a + 2, repl: ' "' }, { start: b - 1, end: b, repl: '' });
+            continue;
+          }
           if (gluedPair(text, a, b)) continue;
           let i = a + 1; while (text[i] === ' ' || text[i] === '\u00A0') i++;
           if (i > a + 1 && i < b) out.push({ start: a + 1, end: i, repl: '' });
@@ -434,7 +443,8 @@
       // in a keywords line the dash rule rewrites the whole « - » (لغة _  القرآن): two edits side by side would glue the dash to the next word,
       // so only there are the spaces next to a dash left to it
       find: text => {
-        const out = simple(/(?<=\S)[ \u00A0]{2,}(?=\S)/g, () => ' ')(text);
+        // spaces between «ص» and the page number all go (rule page): «ص  2606» ← «ص2606», not «ص 2606» (المقال الرابع، 17/12/2026)
+        const out = simple(/(?<=\S)[ \u00A0]{2,}(?=\S)/g, () => ' ')(text).filter(e => !(re('(?<![{LH}(])صص?[.:]?$').test(text.slice(0, e.start)) && re('^[.:]?[ \u00A0]*[{D}]').test(text.slice(e.end))));
         if (!out.length || !RULES.find(r => r.id === 'dash-list').find(text).length) return out;
         return out.filter(e => !/[-\u2013\u2014_]/.test((text[e.start - 1] || '') + (text[e.end] || '')));
       } },
@@ -767,20 +777,23 @@
     const straight = [];
     let open = -1;
     const unbalanced = [];
+    // where each unpaired mark stands: kind open (never closed), close (never opened) or lone (curly, side unknown)
+    const lone = [];
     // with an odd number of marks, a mark shaped like a closing one (a word before it, a colon or comma after it) that would open a
     //  pair as the paragraph's first mark is the stray one: ـ توشيهيكو إيزوتسو": ولد … بجامعة "كيو" (otherwise every later pair is read inside out)
     const odd = (text.match(/"/g) || []).length % 2 === 1;
     let stray = -1;
     for (let i = 0; i < text.length; i++) if (text[i] === '"') {
-      if (open < 0 && odd && stray < 0 && !straight.length && !/[“”«]/.test(text.slice(0, i)) && QL.test(text[i - 1] || '') && /[:،,.؛)]/.test(text[i + 1] || '')) { stray = i; unbalanced.push('"'); continue; }
+      if (open < 0 && odd && stray < 0 && !straight.length && !/[“”«]/.test(text.slice(0, i)) && QL.test(text[i - 1] || '') && /[:،,.؛)]/.test(text[i + 1] || '')) { stray = i; unbalanced.push('"'); lone.push({ i, mark: '"', kind: 'close' }); continue; }
       if (open < 0) open = i; else { straight.push([open, i]); open = -1; }
     }
     const ranges = straight.map(p => [p[0], p[1]]);
-    if (open >= 0) unbalanced.push('"');
+    // the last mark left open is only a guess at which one is wrong (any earlier mark may be the stray one): sure false
+    if (open >= 0) { unbalanced.push('"'); lone.push({ i: open, mark: '"', kind: 'open', sure: false }); }
     // curly marks pair by the side they stick to, since authors type them either way round (see curlyAll)
     const cp = curlyAll(text), inCp = new Set(cp.flat());
     cp.forEach(p => ranges.push(p));
-    for (let i = 0; i < text.length; i++) if ((text[i] === '“' || text[i] === '”') && !inCp.has(i)) unbalanced.push(text[i]);
+    for (let i = 0; i < text.length; i++) if ((text[i] === '“' || text[i] === '”') && !inCp.has(i)) { unbalanced.push(text[i]); lone.push({ i, mark: text[i], kind: 'lone' }); }
     const pairs = [['«', '»'], ['(', ')'], ['[', ']']];
     const quran = [];
     const brackets = [];
@@ -788,14 +801,14 @@
       const st = [];
       for (let i = 0; i < text.length; i++) {
         if (text[i] === o) st.push(i);
-        else if (text[i] === c) { if (st.length) { const a = st.pop(); if (o !== '(' && o !== '[') ranges.push([a, i]); else brackets.push([a, i]); } else unbalanced.push(c); }
+        else if (text[i] === c) { if (st.length) { const a = st.pop(); if (o !== '(' && o !== '[') ranges.push([a, i]); else brackets.push([a, i]); } else { unbalanced.push(c); lone.push({ i, mark: c, kind: 'close' }); } }
       }
-      if (st.length) unbalanced.push(o);
+      if (st.length) { unbalanced.push(o); st.forEach(i => lone.push({ i, mark: o, kind: 'open' })); }
     }
     // Quran ornate brackets: either orientation, paired in order
     let q = -1;
     for (let i = 0; i < text.length; i++) if (text[i] === '\uFD3F' || text[i] === '\uFD3E') { if (q < 0) q = i; else { quran.push([q, i]); q = -1; } }
-    if (q >= 0) unbalanced.push('﴿');
+    if (q >= 0) { unbalanced.push('﴿'); lone.push({ i: q, mark: text[q], kind: 'open' }); }
     // Verses written before the ornate brackets were used: {…} and ((…)) hold Quran text, and so does a quotation
     // that follows «تعالى» (or «عزّ وجلّ»...) or is followed by a sura citation such as (البقرة: 5) or [النساء: 95].
     const AR = /[ء-ي]/;
@@ -852,7 +865,7 @@
       if (CITE.test(text.slice(i + 1, i + 50))) { const a = text.lastIndexOf('"', i - 1); if (a >= 0 && i - a < 600 && AR.test(text.slice(a, i))) quran.push([a, i]); }
     }
     const seen = new Set();
-    return { straight, quotes: ranges, quran: quran.filter(r => !seen.has(r + '') && seen.add(r + '')).sort((x, y) => x[0] - y[0]), unbalanced };
+    return { straight, quotes: ranges, quran: quran.filter(r => !seen.has(r + '') && seen.add(r + '')).sort((x, y) => x[0] - y[0]), unbalanced, lone: lone.sort((x, y) => x.i - y.i) };
   }
 
   // an edit that removes all the space between a verse's brackets and the text around it («تعالى: "…"» → «تعالى:"…"»);
@@ -916,7 +929,7 @@
     if (curly.length) { const t = text0.split(''); curly.forEach(([a, b]) => { t[a] = '"'; t[b] = '"'; }); text = t.join(''); }
     const pr = pairRanges(text);
     const warnings = [];
-    if (pr.unbalanced.length) warnings.push({ where: ctx.where, kind: 'unbalanced', marks: [...new Set(pr.unbalanced)].join(' '), snippet: snippet(text, 0, 0) });
+    if (pr.unbalanced.length) warnings.push({ where: ctx.where, kind: 'unbalanced', marks: [...new Set(pr.unbalanced)].join(' '), at: pr.lone, snippet: snippet(text, 0, 0) });
     // spelling rules leave quotations alone, but a short quoted term (up to four words, which rule 13 puts in
     // parentheses) is the author's own wording and gets them
     pr.longQuotes = pr.quotes.filter(([a, b]) => text.slice(a + 1, b).trim().split(/\s+/).length > 4);
@@ -1186,6 +1199,10 @@
       }
       return e;
     });
+    // a comment-only edit (commentOnly: a style suggestion, قرار بشار 17/12/2026) changes no text: it only marks where its comment goes
+    const cmAt = new Array(text.length).fill(null);
+    for (const e of edits) if (e.commentOnly && e.note && !ctx.opts.clean) for (let i = e.start; i < e.end; i++) cmAt[i] = e;
+    edits = edits.filter(e => !e.commentOnly);
     if (!ctx.opts.clean) edits = wholeWords(segs, text, edits);
     const delAt = new Array(text.length).fill(null);
     const insAt = new Map();
@@ -1258,9 +1275,9 @@
         const after = here.filter(e => e === de);
         nodes.push(...insNodes(rPr, here.filter(e => e !== de)));
         let j = i + 1;
-        while (j < end && delAt[j] === de && !mine(j)) j++;
+        while (j < end && delAt[j] === de && !mine(j) && (de !== null || cmAt[j] === cmAt[i])) j++;
         const str = text.slice(i, j);
-        if (de === null) nodes.push(run(withRtl(doc, rPr, str, text, i, j, true), str, 't'));
+        if (de === null) { const r = run(withRtl(doc, rPr, str, text, i, j, true), str, 't'); if (cmAt[i]) note(cmAt[i], r); nodes.push(r); }
         else if (!ctx.opts.clean) { const m = mark('del', de.rule); m.appendChild(run(rPr, str, 'delText')); note(de, m); nodes.push(m); }
         if (after.length) nodes.push(...insNodes(rPr, after));
         i = j;
