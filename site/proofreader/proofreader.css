@@ -1,6 +1,8 @@
 /* صفحة التدقيق: الرفع، والتقدّم، والملخص، وقائمة المستندات */
 h2 { font-size: 18px; margin: 0; color: var(--brand); }
 h3 { font-size: 15px; margin: 22px 0 10px; color: var(--brand); }
+.mag { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 20px; margin-bottom: 12px; }
+.mag select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card, #fff); min-width: 220px; }
 .drop { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 34px 20px; border: 2px dashed var(--line); cursor: pointer; margin-bottom: 18px; font-weight: 400; transition: border-color .15s, background .15s; }
 .drop:hover, .drop.over { border-color: var(--accent); background: var(--sunken); }
 .drop svg { width: 38px; height: 38px; stroke: var(--accent); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
