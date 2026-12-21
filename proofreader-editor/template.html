@@ -47,6 +47,7 @@ button { cursor: pointer; }
 .doc-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tag { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: var(--sunken); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .ctrls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mag-sel { font: inherit; cursor: pointer; }
 .field { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 select, .chk { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 5px 8px; }
 .chk { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); cursor: pointer; }
@@ -492,6 +493,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
       <button class="btn" id="openBtn" type="button" title="أو اسحب الملف إلى الصفحة">فتح ملف وورد…</button>
       <input type="file" id="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></div>
     <div class="ctrls">
+      <select class="btn mag-sel" id="magSel" title="المجلة: لكل مجلة قراراتها (الأرقام الإنجليزية في أخلاق وسميراميس)"><option value="">المجلة: غير محددة</option></select>
       <button class="btn" id="checkBtn" type="button" title="يعيد تطبيق قواعد الدليل ويحتفظ بقراراتك">فحص النص</button>
       <button class="btn" id="optsBtn" type="button" title="تشغيل قواعد الفحص وإطفاؤها في صفحة الدليل">خيارات التدقيق</button>
       <span class="sep"></span>
@@ -720,13 +722,14 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   const isAuto = id => id in st.autoSet ? st.autoSet[id] : !!(E.RULES.find(r => r.id === id) || {}).auto;
   const HARAKA = /[\u064B-\u0652\u0670]/, HARAKA_ALL = /[\u064B-\u0652\u0670]/g;
   // Rules are switched on and off from the checking-options table; (عليه السلام) ← (ع) is one of the centre's rules.
-  const opts = () => ({ translated: false });
+  // المجلة (قرار بشار، 21/12/2026): تُختار من أعلى المحرر وتُحفظ على هذا الجهاز؛ تغييرها يعيد فحص النص مع الاحتفاظ بالقرارات
+  const opts = () => ({ translated: false, magazine: $('magSel').value || undefined });
 
   // ---------------- model
   const sig = g => g.rule.id + '|' + g.edits.map(e => e.start + ':' + e.end + ':' + e.repl).join(',');
   // fresh: the document is being opened, so a correction met for the first time from an automatic rule is accepted at once
   function scan(para, keep, fresh) {
-    const r = E.findGroups(para.base, { opts: opts(), where: para.where, inNotes: para.inNotes, lexicon: st.lexicon });
+    const r = E.findGroups(para.base, { opts: opts(), where: para.where, inNotes: para.inNotes, lexicon: st.lexicon, prevNote: para.prevNote });
     para.groups = r.groups.filter(g => DICT_IDS.has(g.rule.id) || !st.off.has(g.rule.id)).map(g => {
       const old = keep && keep.get(sig(g));
       if (old) return Object.assign(g, { id: 'g' + (++st.gid), status: old.status, reason: old.reason || '', auto: !!old.auto });
@@ -738,7 +741,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   function load(buf, name, sample, saved) {
     return E.loadDocx(JSZip, buf.slice(0), opts(), xml).then(res => {
       st.buf = buf; st.name = name; st.sample = sample; st.lexicon = res.lexicon; st.undo = []; st.redo = []; st.sel = null; st.editing = null;
-      st.paras = res.paras.map(p => ({ key: p.key, where: p.where, inNotes: p.inNotes, orig: p.text, base: p.text, manual: false, groups: [], quran: [], warnings: [] }));
+      st.paras = res.paras.map(p => ({ key: p.key, where: p.where, inNotes: p.inNotes, prevNote: p.prevNote || null, orig: p.text, base: p.text, manual: false, groups: [], quran: [], warnings: [] }));
       st.byKey = new Map(st.paras.map(p => [p.key, p]));
       // a saved document: restore manual edits first, then the decisions (matched by each correction's signature)
       const keep = saved ? new Map(saved.map(s => [s.key, s])) : null;
@@ -1270,6 +1273,9 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
   $('showPending').addEventListener('click', () => { st.show = 'pending'; $('showPending').setAttribute('aria-pressed', 'true'); $('showAll').setAttribute('aria-pressed', 'false'); renderCards(); });
   $('showAll').addEventListener('click', () => { st.show = 'all'; $('showAll').setAttribute('aria-pressed', 'true'); $('showPending').setAttribute('aria-pressed', 'false'); renderCards(); });
   $('checkBtn').addEventListener('click', recheck);
+  for (const [k, m] of Object.entries(E.MAGAZINES || {})) $('magSel').add(new Option('المجلة: ' + m.name, k));
+  $('magSel').value = localStorage.getItem('tajdid.mag') || '';
+  $('magSel').addEventListener('change', () => { localStorage.setItem('tajdid.mag', $('magSel').value); if (st.paras.length) recheck(); });
   // export split button: the main part gives the clean copy; the arrow opens the choice of clean or tracked
   const expMenu = $('expMenu');
   const expMenuShow = open => { expMenu.hidden = !open; $('expArrow').setAttribute('aria-expanded', String(open)); };
@@ -1355,7 +1361,7 @@ button.rno:hover { color: var(--accent); border-color: var(--accent); }
     'dot-out': ['(الأخلاق أساس.)', '(الأخلاق أساس).'], 'aw-quote': ['الدولة "أو (المتحدة)"', 'الدولة أو (المتحدة)'],
     'fn-space': ['نهاية الجملة.¹', 'نهاية الجملة¹.'], 'year-paren': ['في عام (1950)', 'في عام 1950'],
     'ma-la': ['مازال، لابد', 'ما زال، لا بد'], 'ma-shadda': ['شخصاً مّا', 'شخصاً ما'], 'sun-shadda': ['الشّمس والنّور', 'الشمس والنور'],
-    'nisba-shadda': ['الأخلاقيّة', 'الأخلاقية'], 'tanween': ['واضحًا جدًا', 'واضحاً جداً'], 'months': ['3 مارس', '3 آذار/ مارس'],
+    'nisba-shadda': ['الأخلاقيّة', 'الأخلاقية'], 'tanween': ['واضحًا جدًا', 'واضحاً جداً'],
     'tatweel': ['ال Ethics', 'الـ Ethics'], 'page': ['ص 22', 'ص22'], 'abbr': ['ط 2', 'ط2'], 'ibid': ['المرجع نفسه، مرجع سابق', 'المصدر نفسه، مصدر سابق'],
     'ya-dots': ['فى كتابه التى ألفها', 'في كتابه التي ألفها'], 'inna': ['قال أن الضمير فطري', 'قال إنّ الضمير فطري'],
     'shadda-sure': ['إنه، وكل إنسان، إلا', 'إنّه، وكلّ إنسان، إلّا'], 'shadda-common': ['إن الضمير', 'إنّ الضمير'], 'quote-type': ['قال "الضمير صوت" وقال «الضمير صوت داخلي لا يخطئ»', 'قال (الضمير صوت) وقال "الضمير صوت داخلي لا يخطئ"'],

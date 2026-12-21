@@ -10,6 +10,9 @@
   const FN = '\uE001';   // footnote / endnote reference placeholder
   const OB = '\uFFFC';   // other opaque content placeholder
   const re = (s, f) => new RegExp(s.replace(/\{L\}/g, L).replace(/\{H\}/g, H).replace(/\{LH\}/g, LH).replace(/\{D\}/g, D), f || 'g');
+  // a Gregorian year that gets «م»: 1500 or later (a Hijri year is below 1500 for now), in the body only
+  const needM = (y, ctx) => { if (ctx && ctx.inNotes) return false; const t = y.replace(/[\u0660-\u0669]/g, d => d.charCodeAt(0) - 0x0660).replace(/[\u06F0-\u06F9]/g, d => d.charCodeAt(0) - 0x06F0);
+    if (!/^\d{4}$/.test(t)) return false; const n = +t; return n >= 1500 && n <= 2100; };
   const fuzzy = s => [...s].map(c => (c === ' ' ? '\\s+' : c + '[' + H + ']*')).join('');
 
   // ---------------------------------------------------------------- rules
@@ -175,9 +178,9 @@
           if (/^[ \u00A0]+من[\u064B-\u0650]*\u0651/.test(text.slice(p))) continue;   // «إنْ منّ الله» (a verb)
           out.push({ start: p, end: p, repl: '\u0651' }); } };
         // أنّ/إنّ/لكنّ/كأنّ + attached pronoun
-        add(re('(?<![{LH}])((?:[وف]?[لب]?)(?:أن|إن|لكن|كأن))(?=(?:ه|ها|هم|هما|هن|ك|كم|كما|ني|نا)(?![{LH}]))', 'g'), m => m.index + m[0].length, true);
+        add(re('(?<![{LH}])((?:[وف]?[لب]?)(?:أن|إن|كأن))(?=(?:ه|ها|هم|هما|هن|ك|كم|كما|ني|نا)(?![{LH}]))', 'g'), m => m.index + m[0].length, true);
         // أنّ/إنّ/لكنّ/كأنّ before a definite noun, also when a quote mark or a bracket comes first: بأنّ "الفضيلة..." (قرار بشار، 18/11/2026)
-        add(re('(?<![{LH}])((?:[وف]?[لب]?)(?:أن|إن|لكن|كأن))(?=[ \u00A0]+["«“(]?ال)', 'g'), m => m.index + m[0].length);
+        add(re('(?<![{LH}])((?:[وف]?[لب]?)(?:أن|إن|كأن))(?=[ \u00A0]+["«“(]?ال)', 'g'), m => m.index + m[0].length);
         // أنّ/إنّ/كأنّ before a word that cannot follow the light أنْ/إنْ (فإنّ ما، أنّ هذا، أنّ هناك...);
         //  not لكن, which is often the light لكنْ here, and not before a later «إلا/لما» (negative إنْ: إنْ هذا إلا...)
         add(re('(?<![{LH}])((?:[وف]?[لب]?)(?:أن|إن|كأن))(?=[ \u00A0]+(?:ما|من|في|على|علي(?:ه|ها|هم|هما|هن|نا|ك|كم)|في(?:ه|ها|هم|هما|هن|نا|ك|كم)|من(?:ه|ها|هم|هما|هن|نا|ك|كم)|ل(?:ه|ها|هم|هما|هن|نا|ك|كم)|هذا|هذه|هذين|هاتين|ذلك|تلك|هؤلاء|أولئك|هناك|هنالك|كل|كلا|بعض|مثل|لكل|أكثر|أغلب|معظم|جميع)(?![{LH}])(?![^.؟!؛\n]{0,60}(?<![{LH}])(?:إلا|إلّا|لما)(?![{LH}])))', 'g'), m => m.index + m[0].length);
@@ -197,7 +200,7 @@
         // إلّا
         add(re('(?<![{LH}])([وف]?إل)(?=ا(?![{LH}]))', 'g'), m => m.index + m[0].length, true);
         // ممّا، عمّا، أمّا، إمّا، ثمّ
-        add(re('(?<![{LH}])([وف]?(?:مم|عم|إم))(?=ا(?![{LH}]))', 'g'), m => m.index + m[0].length, true);
+        add(re('(?<![{LH}])([وف]?(?:عم|إم))(?=ا(?![{LH}]))', 'g'), m => m.index + m[0].length, true);
         // أمّا: «أَمَا» (أما علمت) also exists, so it stays a suggestion
         add(re('(?<![{LH}])([وف]?أم)(?=ا(?![{LH}]))', 'g'), m => m.index + m[0].length);
         add(re('(?<![{LH}])([وف]?ثم)(?![{LH}])', 'g'), m => m.index + m[0].length, true);
@@ -205,6 +208,13 @@
   }
 
   const RULES = [
+    // first, so the spacing and page rules don't take the span «المرجع السابق، ص 63.» that it rewrites whole («المصدر نفسه.»)
+    { id: 'ibid', auto: true, no: 29, name: '(المصدر نفسه) و(مصدر سابق)', scope: 'notes', why: 'تُكتب (المصدر نفسه) للمصدر المكرر مباشرة، و(مصدر سابق) لمصدر ورد قبل عدة هوامش، ثم فاصلة ورقم الصفحة. والهامش الذي يبدأ بـ(المرجع السابق) دون مؤلف ولا عنوان يحيل إلى الهامش الذي قبله، فهو (المصدر نفسه)، وإن كانت الصفحة نفسها حُذف رقمها: (المصدر نفسه.).',
+      find: (text, ctx) => ibidSame(text, ctx).concat([
+        ...simple(/نفس المصدر|نفس المرجع|المرجع نفسه|(?<![\u0621-\u064A])م(?:[ \u00A0]*\.[ \u00A0]*|[ \u00A0]+)ن(?![\u0621-\u064A])\.?/g, () => 'المصدر نفسه')(text),
+        ...simple(/(?<![\u0621-\u064A])(?:مرجع سابق|المرجع السابق|المصدر السابق)(?![\u0621-\u064A])/g, () => 'مصدر سابق')(text),
+        ...simple(/(?<=المصدر نفسه|نفس المصدر|المرجع نفسه|مصدر سابق|مرجع سابق)[ \u00A0]*[,،]?[ \u00A0]*(?=ص\s*[0-9\u0660-\u0669\u06F0-\u06F9])/g, () => '، ')(text)
+      ].filter((e, _, all) => !ibidSame(text, ctx).some(x => x.start < e.end && x.end > e.start) && e)) },
     // قرار بشار (16/11/2026): سطر الكلمات المفتاحية تفصل بين كلماته شرطة بمسافتين: (وثيقة حقوق الإنسان 1789 - نظام الرق - النظم الإقطاعية)
     { id: 'dash-list', auto: true, no: 8, name: 'الشرطة في سطر الكلمات المفتاحية', why: 'تُفصل الكلمات المفتاحية بشرطة قصيرة بين مسافتين: وثيقة حقوق الإنسان 1789 - نظام الرق - النظم الإقطاعية.',
       find: text => {
@@ -295,10 +305,11 @@
     // قرار بشار (24/11/2026، المقال السابع): الشرطة في أول الفقرة تُفصل بمسافة عن الكلمة التي تليها: -سلكها، إبراهيم ← - سلكها، إبراهيم
     { id: 'dash-start', auto: true, no: 8, name: 'الشرطة في أول الفقرة', why: 'الشرطة في أول السطر تُفصل بمسافة عن الكلمة التي بعدها: - سلكها، إبراهيم طلبة.',
       find: simple(re('(?<=^[ \\t\\u00A0]*)[-–—](?=[{L}])'), () => '- ') },
-    { id: 'semicolon', auto: true, no: 7, name: 'الفاصلة المنقوطة', why: 'تُكتب الفاصلة المنقوطة العربية (؛) في النص العربي، وتسبق التعليل بـ(لأنّ).',
+    { id: 'semicolon', auto: true, no: 7, name: 'الفاصلة المنقوطة', why: 'تُكتب الفاصلة المنقوطة العربية (؛) في النص العربي، لا الإنجليزية (;).',
       find: text => [
         ...simple(re('(?<=[{LH}\\)"»\u00A0 ]);'), () => '؛')(text),
-        ...simple(re('[،,](?=[ \u00A0]+لأن[\\u0651\\u064E]*(?:ه|ها|هم|هما|هن|نا|ني|ك|كم)?(?![{LH}]))'), () => '؛')(text)
+        // أجوبة الإدارة (17/12/2026): الفاصلة المنقوطة قبل (لأنّ) لا توضع إلا إذا جاء التعليل بعد جملة تامة،
+        //  وتُترك في التركيب القصير (أحبه لأنه صادق)؛ وهذا يحتاج فهم الجملة، فصار للذكاء الاصطناعي لا للمحرك
       ] },
     { id: 'br-flip', auto: true, no: 10, name: 'قوس مقلوب', why: 'القوس المفتوح يُكتب «(» قبل الكلمة، والمغلق «)» بعدها؛ هنا كُتب القوس معكوساً.',
       find: text => [
@@ -311,11 +322,15 @@
     // runs in findGroups before all the other rules (curlyPairs): listed here for its name, explanation and «تلقائي» switch
     { id: 'quote-curly', auto: true, no: 10, name: 'علامات التنصيص المبرومة', why: 'تُكتب علامتا التنصيص عاديتين " " لا مبرومتين “ ”، ولو كُتبتا مقلوبتين: ”الأغيار“ ← "الأغيار".',
       find: () => [] },
+    // أجوبة الإدارة (17/12/2026): سنة ولادة الشخص الحي تُكتب مع شرطة ومسافة قبل القوس: (1936- )
+    { id: 'year-alive', auto: true, no: 19, name: 'سنة ولادة الشخص الحي', why: 'قرار الإدارة: تُكتب سنة ولادة الشخص الحي هكذا: (1936- )، بشرطة بعدها مسافة.',
+      find: simple(re('\\(([{D}]{3,4}[مه]?)[ \u00A0]*[-–—][ \u00A0]*\\)'), m => '(' + m[1] + '- )') },
     { id: 'br-inner', auto: true, no: 10, name: 'مسافة داخل الأقواس أو علامات التنصيص', why: 'تُلصق الأقواس وعلامات التنصيص بالنص من الطرفين دون مسافة.',
       find: (text, ctx) => {
         const out = [
           ...simple(/(?<=[(«])[ \u00A0]+/g, () => '')(text),
-          ...simple(/[ \u00A0]+(?=[)»])/g, () => '')(text)
+          // the living person's birth year keeps its space: (1936- ) (أجوبة الإدارة، 17/12/2026)
+          ...simple(re('(?<![{D}][مه]?[ \u00A0]*[-–—])[ \u00A0]+(?=[)»])', 'g'), () => '')(text)
         ].filter(e => !flippedParens(text).includes(e.end))
           // a reversed «»» that opens a quotation («أن »ميزة العقل») keeps the space before it
           .filter(e => !(/[»]/.test(text[e.end] || '') && /[\u0621-\u064A]/.test(text[e.end + 1] || ''))); // a reversed «)» opens: the space before it stays
@@ -494,7 +509,13 @@
     { id: 'aw-quote', auto: true, no: 18, name: 'عبارة "أو (...)"', why: 'لا تُوضع علامات التنصيص حول عبارة مثل أو (متحدة).',
       find: simple(/"(أو \([^)"]{1,60}\))"/g, m => m[1]) },
     { id: 'year-paren', auto: true, noQuote: true, no: 19, name: 'العام بين قوسين', why: 'لا توضع أرقام الأعوام بين قوسين إلا مع التاريخين الميلادي والهجري أو المدة.',
-      find: simple(re('(?<=(?:عام|سنة)\\s)\\(([{D}]{3,4}\\s?[مه]?)\\)'), m => m[1]) },
+      find: (text, ctx) => simple(re('(?<=(?:عام|سنة)\\s)\\(([{D}]{3,4}\\s?[مه]?)\\)'), m => m[1] + (needM(m[1], ctx) ? 'م' : ''))(text) },
+    // أجوبة الإدارة (17/12/2026): تُكتب (م) بعد السنة الميلادية: عام 1990م، وفي المدة حرف واحد في آخرها: 1990-1995م.
+    //  يضيفها المحرك في المتن فقط، بعد (عام/سنة) ولسنة من 1500 فما بعد (فلا تلتبس بالهجرية)؛ ولا يضيفها في الهوامش
+    //  (سنة النشر) ولا داخل الاقتباسات. وما سوى ذلك متروك للذكاء الاصطناعي
+    { id: 'year-m', auto: true, noQuote: true, no: 19, name: 'حرف (م) بعد السنة الميلادية', why: 'قرار الإدارة: تُكتب (م) بعد السنة الميلادية ملتصقة بها: عام 1990م، وفي المدة مرة واحدة في آخرها: 1990-1995م. ولا تُكتب في سنة النشر في الهوامش.',
+      find: (text, ctx) => ctx && ctx.inNotes ? [] : simple(re('(?<=(?:^|[^{LH}])[وف]?[بل]?(?:ال)?(?:عام|سنة|عامي|سنتي)[ \\u00A0]+)([{D}]{4})((?:[ \\u00A0]?[-–][ \\u00A0]?[{D}]{4})?)(?![{D}])(?![ \\u00A0]*(?:م|هـ|ه|ق\\.?[ \\u00A0]?م)(?![{LH}]))'),
+        m => needM(m[1], ctx) ? m[1] + m[2] + 'م' : null)(text) },
     { id: 'year-mark', auto: true, noQuote: true, no: 19, name: 'حرف (م) و(هـ) بعد السنة', why: 'يلتصق حرف (م) أو (هـ) برقم السنة دون مسافة: 435م، 1427هـ.',
       find: simple(re('(?<![{D}])([{D}]{3,4})[ \\u00A0]+(?=(?:م|هـ|ه)(?![{LH}]))'), m => m[1]) },
     { id: 'ma-la', auto: true, no: 22, name: 'فصل (ما) و(لا)', word: true, why: 'تُكتب (ما زال، ما دام، لا بد، لا زال، لا سيما) مفصولة.',
@@ -504,6 +525,9 @@
         // قرار بشار (16/11/2026، المقال الثاني): فماهي ← فما هي، ماقبل ← ما قبل (ولا تُمسّ «ماهية»)
         ...simple(re('(?<![{LH}])([وف]?)ما(هي|هو|قبل|بعد)(?![{LH}])'), m => m[1] + 'ما ' + m[2])(text)
       ] },
+    // أجوبة الإدارة (17/12/2026): (فيما) تُكتب موصولة
+    { id: 'fima', auto: true, no: 22, name: '(فيما) موصولة', word: true, why: 'قرار الإدارة: تُكتب (فيما) موصولة: فيما يتعلق، فيما بعد.',
+      find: simple(re('(?<![{LH}])([وف]?)في[ \u00A0]+ما(?![{LH}])'), m => m[1] + 'فيما') },
     { id: 'ma-shadda', auto: true, no: 26, name: '(ما) بعد النكرة', word: true, why: 'تُكتب (ما) بعد النكرة دون شدة: شخصاً ما.',
       // a vocalised «مَّا» belongs to a quoted verse or fully vocalised text (وَآبَاؤُكُم مَّا أَنزَلَ): left alone
       find: simple(re('(?<=\\s)م\\u0651ا(?![{LH}])'), () => 'ما') },
@@ -554,8 +578,9 @@
         }
         return out;
       } },
-    { id: 'tanween', auto: true, no: 6, name: 'موضع تنوين الفتح', word: true, why: 'تنوين الفتح يُكتب على الألف (كتاباً)، وفي المقصورة على الحرف الذي قبلها (معنًى).',
+    { id: 'tanween', auto: true, no: 6, name: 'موضع تنوين الفتح', word: true, quotes: true, why: 'تنوين الفتح يُكتب على الألف (كتاباً)، وفي المقصورة على الحرف الذي قبلها (معنًى).',
       // a fully vocalised word (قُرْآنًا، مُتَكَلِّمًا in an unbracketed verse or a vocalised quotation) is left as written
+      // قرار بشار (17/12/2026، المقال الرابع): يعمل داخل الاقتباسات الطويلة أيضاً (quotes: true)، فنقل التنوين آلي لا يغيّر الكلمة
       find: text => [
         // بعد الألف والهمزة لا تُكتب ألف التنوين: بناءً، انتهاءً، سواءً (لا: بناءا، بناءًا، بناءاً)؛ ويُترك المثنى «جاءا، شاءا»
         ...simple(re('(?<![{LH}])([{L}]+)اء[\u064B]?ا[\u064B]?(?![{LH}])'), m => m[1].replace(/^[وف]/, '').length < 2 ? null : m[1] + 'اء\u064B')(text),
@@ -568,25 +593,7 @@
         // قرار بشار (18/11/2026): «أيضاً» منوّنة دائماً (1,082 مرة من 1,090 في المقالات المدققة): أيضا ← أيضاً، وأيضا ← وأيضاً
         ...simple(re('(?<![{LH}])([وف]?أيضا)(?![{LH}])'), m => m[1] + '\u064B')(text)
       ] },
-    { id: 'months', auto: true, no: 21, name: 'أسماء الأشهر', word: true, translatedOff: true, why: 'يُذكر الاسم العربي الشائع متبوعاً بالاسم الغربي، مثل: تموز/ يوليو.',
-      find: text => {
-        const out = [];
-        const greg = new Map(LEVANT.map(([a, b]) => [b, a]));
-        Object.entries(GREG_ALIASES).forEach(([k, v]) => greg.set(k, greg.get(v)));
-        const lev = new Map(LEVANT);
-        const names = [...lev.keys(), ...greg.keys()].sort((a, b) => b.length - a.length).map(s => s.replace(/ /g, '\\s+'));
-        const rx = re('(?<![{LH}])(' + names.join('|') + ')(?![{LH}])', 'g');
-        let m;
-        while ((m = rx.exec(text))) {
-          const s = m.index, e = s + m[0].length, name = m[1].replace(/\s+/g, ' ');
-          const before = text.slice(Math.max(0, s - 6), s), after = text.slice(e, e + 8);
-          if (!(re('[{D}]\\s+$', '').test(before) || re('^\\s+[{D}]{3,4}', '').test(after))) continue;   // needs a date around it
-          if (/\/\s*$/.test(before) || /^\s*\//.test(after)) continue;          // already paired
-          if (lev.has(name)) out.push({ start: e, end: e, repl: '/ ' + lev.get(name) });
-          else out.push({ start: s, end: s, repl: greg.get(name) + '/ ' });
-        }
-        return out;
-      } },
+    // قاعدة «أسماء الأشهر» (21) حُذفت: قرار الإدارة (21/12/2026) أن تبقى الأشهر كما كتبها المؤلف
     { id: 'tatweel', auto: true, no: 24, name: 'الـ والباء والفاء مع الأجنبي والأقواس', why: 'تُكتب (الـ) و(بـ) و(فـ) بالمدّة للدلالة على الاتصال.',
       find: text => [
         ...simple(re('(?<![{LH}])(ال|وال|فال|بال|ب|ف|ك|ل)(?:ـ?[ \\u00A0]+|ـ(?![ \\u00A0])|(?=[A-Za-z]))(?=[A-Za-z])'), m => m[1] + 'ـ ')(text),
@@ -616,12 +623,6 @@
     { id: 'abbr', auto: true, no: 29, name: 'الاختصارات في الهوامش', scope: 'notes', why: 'تُكتب الاختصارات ملاصقة للرقم: ط1، ع102، مج2، ج1.',
       // «ط: 1427هـ» is a printing year, not an edition number: left alone
       find: simple(re('(?<![{LH}(])(ط|ع|مج|ج)(?:[ \\u00A0]*[.:][ \\u00A0]*|[ \\u00A0]+)(?=[{D}])(?!(?<=ط[^{D}]*)[{D}]{3})'), m => m[1]) },
-    { id: 'ibid', auto: true, no: 29, name: '(المصدر نفسه) و(مصدر سابق)', scope: 'notes', why: 'تُكتب (المصدر نفسه) للمصدر المكرر مباشرة، و(مصدر سابق) لمصدر ورد قبل عدة هوامش، ثم فاصلة ورقم الصفحة.',
-      find: text => [
-        ...simple(/نفس المصدر|نفس المرجع|المرجع نفسه|(?<![\u0621-\u064A])م(?:[ \u00A0]*\.[ \u00A0]*|[ \u00A0]+)ن(?![\u0621-\u064A])\.?/g, () => 'المصدر نفسه')(text),
-        ...simple(/(?<![\u0621-\u064A])(?:مرجع سابق|المرجع السابق|المصدر السابق)(?![\u0621-\u064A])/g, () => 'مصدر سابق')(text),
-        ...simple(/(?<=المصدر نفسه|نفس المصدر|المرجع نفسه|مصدر سابق|مرجع سابق)[ \u00A0]*[,،]?[ \u00A0]*(?=ص\s*[0-9\u0660-\u0669\u06F0-\u06F9])/g, () => '، ')(text)
-      ] },
     // (ينظر) ← (انظر) في الهوامش نُقلت إلى الذكاء الاصطناعي (قرار بشار، 25/11/2026): المحرك لا يميّز الإحالة من الجملة العادية (التي يُنظر إليها).
     { id: 'fn-space', auto: true, no: 29, name: 'موضع رقم الهامش', why: 'يلتصق رقم الهامش بالكلمة التي قبله دون مسافة، ويأتي قبل النقطة.',
       find: text => {
@@ -657,12 +658,42 @@
     { id: 'inna', auto: true, no: 0, label: 'قاعدة نحوية', name: 'كسر همزة (إنّ) بعد القول وحيث وإذ', word: true, why: 'تُكسر همزة (إنّ) بعد القول ومشتقاته، وبعد (حيث) و(إذ): حيث إنّ، إذ إنّ، يمكن القول إنّ.',
       find: simple(re('(?<![{LH}])((?:حيث|إذ|القول|يقال|قيل|قال|قالت|قالوا|يقول|تقول|نقول|أقول|يقولون)[ \u00A0]+)أن(?:\u0651)?(ه|ها|هم|هما|هن|نا|ني|ك|كم)?(?![{LH}])'),
         m => m[1] + 'إنّ' + (m[2] || '')) },
-    { id: 'shadda-sure', auto: true, no: 4, name: 'الشدة المؤكدة في الأدوات', word: true, quotes: true, why: 'توضع الشدة حيث لا تكون الأداة إلا مشددة: أنّه، إنّها، لكنّهم، إلّا، إنّما، كلّ، ممّا، عمّا، إمّا، ثمّ.',
+    { id: 'shadda-sure', auto: true, no: 4, name: 'الشدة المؤكدة في الأدوات', word: true, quotes: true, why: 'توضع الشدة حيث لا تكون الأداة إلا مشددة: أنّه، إنّها، إلّا، إنّما، كلّ، عمّا، إمّا، ثمّ.',
       find: text => [...shaddaCommon(text, true),
         // قرار بشار (16/11/2026، المقال الثاني): الشدة على الألف تنتقل إلى اللام: إلاّ ← إلّا
         ...simple(re('(?<![{LH}])([وف]?)إلا\u0651(?![{LH}])'), m => m[1] + 'إل\u0651ا')(text)] },
     { id: 'shadda-common', auto: true, no: 4, name: 'الشدة في أنّ وإنّ قبل الكلمة', word: true, quotes: true, why: 'توضع الشدة في أنّ وإنّ وكأنّ وأمّا حين تكون مشددة: أنّ الإنسان، إنّ هذا. وقد تكون أنْ وإنْ خفيفتين، فيُراجَع كل موضع.',
       find: text => shaddaCommon(text, false) },
+    // قرار الإدارة (أجوبة ملف المتطلبات، 17/12/2026) وبشار (21/12/2026): هذه الكلمات تُكتب بلا شدة، فتُحذف شدتها
+    //  حيث وردت ولو كتبها المؤلف أو كانت داخل اقتباس؛ ولا تُمسّ الآيات (محمية في كل القواعد). وتبقى الشدة في أنّ، إنّ، إلّا، كلّ، ثمّ، عمّا، أمّا، تمّ
+    { id: 'shadda-off', auto: true, no: 4, name: 'كلمات تُكتب بلا شدة', word: true, quotes: true, why: 'قرار الإدارة: تُكتب هذه الكلمات بلا شدة: حتى، لكن ولكنه، مما، ربما، لا سيما، لا بد، يؤكد، يتطلب، يتضح، تركز، تتغير، يتم، خاصة، العام، العامة، مهمة، أهم، أهمية، قوة، الحق، أول، أولاً، مؤسسة.',
+      find: text => {
+        const out = [];
+        const PRON = '(?:ه|ها|هم|هما|هن|نا|ك|كم|كما|ني)';
+        const NOUN = new RegExp('^(?:[وف]?(?:[بكل]?ال|لل|[بكل])?)(?:حتى|مما|ربما|سيما|لابد|لكن' + PRON + '?|' +
+          '(?:خاص|عام|مهم|قو|مؤسس|أهمي)(?:ة|ات|ت' + PRON + ')|عام|أهم|حق' + PRON + '?|أول|أولا)$');
+        const VERB = /^(?:[وف]?[لس]?)(?:[يتنأ](?:ؤكد|تطلب|تضح|ركز|تركز|تغير)|[يت]تم)(?:ون|ان|ين|وا|ن|ه|ها|هم|هما|نا|ك|كم)?$/;
+        const rx = re('(?<![{LH}])[{LH}]+(?![{LH}])', 'g');
+        let m;
+        while ((m = rx.exec(text))) {
+          const w = m[0];
+          if (!w.includes('\u0651')) continue;
+          const plain = w.replace(/[\u064B-\u065F\u0670\u0640]/g, '');
+          const ok = NOUN.test(plain) || VERB.test(plain) ||
+            (plain.replace(/^[وف]/, '') === 'بد' && /(?:^|[^\u0621-\u064A])[وف]?لا[ \u00A0]+$/.test(text.slice(Math.max(0, m.index - 8), m.index)));
+          if (!ok) continue;
+          // the shadda goes with the short vowel on it (حتَّى ← حتى); a tanween stays (أوّلاً ← أولاً)
+          for (let i = 0; i < w.length; i++) {
+            if (w[i] !== '\u0651') continue;
+            let a = i, b = i + 1;
+            if (/[\u064E-\u0650]/.test(w[b] || '')) b++;
+            else if (a > 0 && /[\u064E-\u0650]/.test(w[a - 1])) a--;
+            out.push({ start: m.index + a, end: m.index + b, repl: '' });
+            i = b - 1;
+          }
+        }
+        return out;
+      } },
     { id: 'quote-type', auto: true, no: 13, name: 'الأقواس أو علامات التنصيص', why: 'الكلمة المفردة والعبارة القصيرة (حتى أربع كلمات) توضعان بين قوسين ( )، والاقتباس والعبارة الطويلة بين علامتي التنصيص " " (القاعدتان 10 و13).',
       find: (text, ctx) => {
         const out = [];
@@ -689,6 +720,8 @@
           if (kind === '«' && !re('[{L}]').test(inner) && /[A-Za-z]/.test(inner) && !FRENCH.test(inner) && !ctx.inNotes && !REFERENCE.test(text) && (latinPara(text) || inner.split(/\s+/).length >= 5) && (text.match(FRENCH_G) || []).length < 2) { out.push({ group: [{ start: a, end: a + 1, repl: '"' }, { start: b, end: b + 1, repl: '"' }] }); continue; }
           if (!re('[{L}]').test(inner) || /[A-Za-z]{3,}/.test(inner.replace(re('[{LH}\\s]', 'g'), '').slice(0, 1) + inner.slice(0, 3))) continue;
           if (inner.includes(FN) || inner.includes(OB) || /^[(«]/.test(inner) || isName(inner)) continue;
+          // أجوبة الإدارة (17/12/2026، القاعدة 13 معدّلة): الاقتباس الذي ينتهي برقم هامش يبقى بين علامتي التنصيص ولو قصر
+          if (/^[ \u00A0]?[.،؛:]?[ \u00A0]?\uE001/.test(text.slice(b + 1, b + 5))) continue;
           // a quoted saying stays a quotation even when short: «قالا: "نزل القرآن بكل لسان"»، «بأنّ "القرآن يفسر بعضه بعضا"»
           const pre = text.slice(Math.max(0, a - 30), a).replace(/[\u064B-\u0650\u0652]/g, '');
           if (kind === '"' && (SAYING.test(pre) || (THAT.test(pre) && inner.split(/\s+/).length >= 3))) continue;
@@ -736,6 +769,8 @@
         const out = [];
         for (const [bad, good] of WORDS) out.push(...simple(re('(?<![{LH}])([وفبكل]?(?:ال)?)' + bad), m => m[1] + good)(text));
         out.push(...simple(re('(?<![{LH}])([وفبكل]?(?:ال)?)رئيسي(ة?)(?![{LH}])'), m => m[1] + 'رئيس' + m[2])(text));
+        // أجوبة الإدارة (17/12/2026): الرحمان ← الرحمن (الكلمة وحدها، فلا تُمسّ «الرحمانية»)
+        out.push(...simple(re('(?<![{LH}])([وفبكل]?(?:ال)?)رحمان(?![{LH}])'), m => m[1] + 'رحمن')(text));
         // قرار بشار (24/11/2026): مائة ← مئة، ومعها المثنى والمركّب: مائتان ← مئتان، خمسمائة ← خمسمئة، بالمائة ← بالمئة
         out.push(...simple(re('(?<![{LH}])((?:[وف]?(?:[بك]?ال|لل|[بكل])?)(?:ثلاث|أربع|خمس|ست|سبع|ثمان|ثماني|تسع)?)مائ(ة|تا|تان|تين|تي)(?![{LH}])'), m => m[1] + 'مئ' + m[2])(text));
         out.push(...simple(re('ق\\.م\\.(?=\\s+[{L}])'), () => 'ق.م')(text));
@@ -745,7 +780,7 @@
 
   const CAT = { punct: ['quote-curly', 'sp-latin', 'sp-before', 'sp-after', 'br-flip', 'br-inner', 'dash-list', 'dash-start', 'dot-extra', 'dash-tatweel', 'dash-pair', 'dash-num', 'dash-short', 'dash-head', 'slash', 'sp-double', 'semicolon', 'dot-out', 'aw-quote', 'fn-space', 'ellipsis', 'comma-double', 'tatweel-end'],
     spell: ['hamza-wasl', 'waw-space', 'sun-shadda', 'nisba-shadda', 'tanween', 'ma-la', 'ma-shadda', 'tatweel', 'words', 'ya-dots', 'inna', 'shadda-sure', 'shadda-common'],
-    conv: ['year-paren', 'year-mark', 'title-d', 'months', 'page', 'abbr', 'ibid', 'quote-type', 'title-ad', 'name-marks', 'names'] };
+    conv: ['year-paren', 'year-mark', 'title-d', 'page', 'abbr', 'ibid', 'quote-type', 'title-ad', 'name-marks', 'names'] };
   for (const [c, ids] of Object.entries(CAT)) ids.forEach(id => { const r = RULES.find(x => x.id === id); if (r) r.cat = c; });
 
   // ---------------------------------------------------------------- helpers
@@ -921,8 +956,53 @@
     });
   }
   const CURLY_RULE = RULES.find(r => r.id === 'quote-curly');
+  // المجلات (قرار بشار، 21/12/2026: يختار المدقق المجلة عند رفع الملف، ولكل مجلة قواعدها). أجوبة الإدارة (17/12/2026):
+  //  الأرقام في أخلاق وسميراميس كلها إنجليزية، وفي قرآنيات لم تُحسم بعد فتبقى كما كتبها المؤلف
+  const MAGAZINES = {
+    akhlaq: { name: 'أخلاق', digits: 'western', prompt: 'الأرقام فيها كلها إنجليزية (1، 2، 3) ويحوّلها المحرك، وكلمة «الألوهية» تبقى كما كتبها المؤلف، والصلوات تُترك كما كتبها.' },
+    semiramis: { name: 'سميراميس', digits: 'western', prompt: 'الأرقام فيها كلها إنجليزية (1، 2، 3) ويحوّلها المحرك، وكلمة «الألوهية» تبقى كما كتبها المؤلف، والصلوات تُترك كما كتبها.' },
+    // قرار بشار مع المجلة (21/12/2026): الأرقام في قرآنيات هندية (١، ٢، ٣) موحّدة في الملف كله، والصلوات كما كتبها المؤلف
+    quraniyyat: { name: 'قرآنيات', digits: 'indic', prompt: 'الأرقام فيها كلها هندية (١، ٢، ٣) ويحوّلها المحرك، إلا داخل نص أجنبي (مرجع إنجليزي) فتبقى إنجليزية. والصلوات تُترك كما كتبها المؤلف.' },
+    other: { name: 'مجلة أخرى أو كتاب', prompt: '' },
+  };
+  const DIGIT_RULES = {
+    western: { id: 'digits', no: 0, label: 'المجلة', name: 'الأرقام الإنجليزية', cat: 'mech',
+      why: 'قرار الإدارة: تُكتب الأرقام كلها بالأرقام الإنجليزية (1، 2، 3) في مجلتي أخلاق وسميراميس.' },
+    indic: { id: 'digits', no: 0, label: 'المجلة', name: 'الأرقام الهندية', cat: 'mech',
+      why: 'قرار المجلة: تُكتب الأرقام كلها بالأرقام الهندية (١، ٢، ٣) في مجلة قرآنيات، إلا داخل النص الأجنبي.' },
+  };
+  const toWestern = t => t.replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0));
+  const toIndic = t => t.replace(/[0-9]/g, d => String.fromCharCode(0x0660 + +d)).replace(/[\u06F0-\u06F9]/g, d => String.fromCharCode(d.charCodeAt(0) - 0x06F0 + 0x0660));
+  // a number inside foreign text (an English reference: «London: Routledge, 2010») stays Western: the nearest letter
+  //  before it is Latin, or there is none and the nearest one after it is Latin
+  function latinAt(text, a, b) {
+    let i = a - 1; while (i >= 0 && !/[A-Za-z\u0621-\u064A]/.test(text[i])) i--;
+    if (i >= 0) return /[A-Za-z]/.test(text[i]);
+    let j = b; while (j < text.length && !/[A-Za-z\u0621-\u064A]/.test(text[j])) j++;
+    return j < text.length && /[A-Za-z]/.test(text[j]);
+  }
 
   // Find rule groups in one paragraph's text. Each group: { rule, edits:[{start,end,repl,rule}], lo, hi, before, after }
+  // قرار بشار (17/12/2026، ملاحظة المدقق على المقال الرابع): هامش يبدأ بـ(مصدر سابق/المرجع السابق) دون مؤلف ولا عنوان قبلها لا يحيل
+  //  إلا إلى الهامش الذي قبله مباشرة، فهو (المصدر نفسه): «- المرجع السابق، ص212» ← «- المصدر نفسه، ص212»؛ وإن كانت الصفحة نفسها
+  //  التي في الهامش السابق تُحذف: «- المرجع السابق، ص238.» بعد «...، ص238.» ← «- المصدر نفسه.». ويبقى (مصدر سابق) بعد المؤلف أو العنوان
+  const pagesOf = t => { const m = t && t.match(re('(?:ص{1,2}[ \\u00A0]*[.:]?[ \\u00A0]*)?([{D}]+(?:[ \\u00A0]*[،,\\-–][ \\u00A0]*[{D}]+)*)[ \\u00A0]*\\.?[ \\u00A0]*$', 'u'));
+    return m ? m[1].replace(re('[^{D}]+'), ' ').trim() : null; };
+  function ibidSame(text, ctx) {
+    const m = text.match(re('^([ \\u00A0\\-–.' + FN + OB + ']*)(مصدر سابق|مرجع سابق|المرجع السابق|المصدر السابق)(?![{L}])', 'u'));
+    if (!m) return [];
+    const start = m[1].length, end = start + m[2].length, rest = text.slice(end);
+    // only a page (or nothing) may follow: «مصدر سابق، ج2، ص5» or a title after it is left alone
+    if (!re('^[ \\u00A0]*(?:[،,:][ \\u00A0]*)?(?:ص{1,2}[ \\u00A0]*[.:]?[ \\u00A0]*)?[{D}\\s،,\\-–]*\\.?[ \\u00A0]*$', 'u').test(rest)) return [];
+    const here = pagesOf(rest), prev = ctx && ctx.prevNote ? pagesOf(ctx.prevNote) : null;
+    if (here && prev && here === prev) {
+      let e = text.length; while (e > end && /[ \u00A0]/.test(text[e - 1])) e--;
+      return [{ start, end: e, repl: 'المصدر نفسه.' }];
+    }
+    const sep = rest.match(re('^[ \\u00A0]*[،,:]?[ \\u00A0]*(?=ص|[{D}])', 'u'));
+    return [{ start, end: end + (sep ? sep[0].length : 0), repl: 'المصدر نفسه' + (sep ? '، ' : '') }];
+  }
+
   function findGroups(text0, ctx) {
     const curly = curlyPairs(text0);
     let text = text0;
@@ -933,11 +1013,14 @@
     // spelling rules leave quotations alone, but a short quoted term (up to four words, which rule 13 puts in
     // parentheses) is the author's own wording and gets them
     pr.longQuotes = pr.quotes.filter(([a, b]) => text.slice(a + 1, b).trim().split(/\s+/).length > 4);
-    const rctx = { straightPairs: pr.straight, lexicon: ctx.lexicon, inNotes: !!ctx.inNotes };
+    const rctx = { straightPairs: pr.straight, lexicon: ctx.lexicon, inNotes: !!ctx.inNotes, prevNote: ctx.prevNote || null };
     // dictionary exceptions: whole words the engine must leave as written
     const exRanges = [];
     for (const w of EXCEPT) for (const m of text.matchAll(re('(?<![{LH}])[وف]?[بلك]?(?:ال)?' + fuzzy(w) + '(?![{LH}])'))) exRanges.push([m.index, m.index + m[0].length - 1]);
     const accepted = [], groups = [];
+    const digitMode = (MAGAZINES[(ctx.opts || {}).magazine] || {}).digits || null;
+    const convD = (t, a, b) => digitMode === 'western' ? toWestern(t) : digitMode === 'indic' && !latinAt(text0, a, b) ? toIndic(t) : t;
+    const DIGITS_RX = digitMode === 'western' ? /[\u0660-\u0669\u06F0-\u06F9]+/g : /[0-9\u06F0-\u06F9]+/g;
     // a zero-width insertion glued to the edge of another edit inside the same word (e.g. shadda-common adding «ّ» right after
     //  the «أن» that inna already turns into «إنّ») would apply twice: «إنّّها». A letter/haraka insertion touching
     //  another edit on its word side counts as overlapping.
@@ -948,7 +1031,7 @@
       || (e === s && glued(s, ins, a)) || (e > s && a.end === a.start && glued(a.start, a.repl, { start: s, end: e })));
     for (const rule of RULES) {
       if (rule.scope === 'notes' && !ctx.inNotes) continue;
-      if (rule.translatedOff && ctx.opts.translated) continue;
+      if (rule.translatedOff && (ctx.opts || {}).translated) continue;
       if (rule.optional && !ctx.opts[rule.optional]) continue;
       let found;
       try { found = rule.find(text, rctx); } catch (err) { continue; }
@@ -967,6 +1050,7 @@
           if (busy(e.start, e.end, e.repl)) ok = false;
         }
         if (!ok) continue;
+        if (digitMode) group.forEach(e => { e.repl = convD(e.repl, e.start, e.end); });
         const ruleTag = { id: rule.id, no: rule.no, label: rule.label, name: rule.name, why: rule.why, cat: rule.cat };
         group.forEach(e => accepted.push(Object.assign(e, { rule: ruleTag })));
         push(ruleTag, group);
@@ -978,6 +1062,19 @@
       const group = pair.filter(p => !accepted.some(a => a.start <= p && a.end > p) && !overlaps(p, p + 1, pr.quran))
         .map(p => ({ start: p, end: p + 1, repl: '"', rule: cTag }));
       if (group.length) push(cTag, group);
+    }
+    // the digits no other edit already rewrote take the magazine's form (outside verses; Indic not inside foreign text)
+    if (digitMode) {
+      const R = DIGIT_RULES[digitMode];
+      const dTag = { id: R.id, no: R.no, label: R.label, name: R.name, why: R.why, cat: R.cat };
+      const group = [];
+      for (const m of text.matchAll(DIGITS_RX)) {
+        const a = m.index, b = a + m[0].length;
+        if (accepted.some(e => e.start < b && e.end > a) || overlaps(a, b, pr.quran)) continue;
+        const r = convD(m[0], a, b);
+        if (r !== m[0]) group.push({ start: a, end: b, repl: r, rule: dTag });
+      }
+      if (group.length) push(dTag, group);
     }
     return { groups, warnings, quran: pr.quran };
     function push(ruleTag, group) {
@@ -992,6 +1089,7 @@
     const rp = readParagraph(p);
     if (!rp) return;
     const { groups, warnings } = findGroups(rp.text, ctx);
+    if (ctx.inNotes) ctx.prevNote = rp.text;
     ctx.warnings.push(...warnings);
     groups.forEach(g => ctx.changes.push({ where: ctx.where, rule: g.rule, before: g.before, after: g.after }));
     const edits = groups.flatMap(g => g.edits);
@@ -1049,8 +1147,10 @@
       if (rp) raw.push({ key, where, inNotes, text: rp.text });
     });
     const lexicon = buildLexicon(raw.map(r => r.text));
+    let prevNote = null;
+    raw.forEach(r => { if (r.inNotes) { r.prevNote = prevNote; prevNote = r.text; } });
     const paras = raw.map(r => {
-      const g = findGroups(r.text, { opts, where: r.where, inNotes: r.inNotes, lexicon });
+      const g = findGroups(r.text, { opts, where: r.where, inNotes: r.inNotes, lexicon, prevNote: r.prevNote });
       return Object.assign(r, { groups: g.groups, warnings: g.warnings, quran: g.quran });
     });
     return { paras, lexicon };
@@ -1409,6 +1509,6 @@
     return { data: out, changes: ctx.changes, warnings: ctx.warnings, paragraphs };
   }
 
-  const api = { DICT, processDocx, loadDocx, exportDocx, findGroups, buildLexicon, diffEdits, applyEdits, RULES, FN, OB, _processParagraph: processParagraph };
+  const api = { DICT, MAGAZINES, processDocx, loadDocx, exportDocx, findGroups, buildLexicon, diffEdits, applyEdits, RULES, FN, OB, _processParagraph: processParagraph };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TajdidEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

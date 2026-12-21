@@ -28,6 +28,10 @@
 </header>
 
 <main class="view page" id="main" hidden>
+  <!-- المجلة: لكل مجلة قواعدها في المحرك والتعليمات (قرار بشار، 21/12/2026) -->
+  <div class="mag card"><label for="mag"><b>المجلة</b></label>
+    <select id="mag"><option value="">اختر المجلة قبل رفع الملف…</option></select>
+    <span class="muted small" id="magNote"></span></div>
   <!-- الرفع -->
   <label class="drop card" id="drop">
     <input type="file" id="file" accept=".docx" multiple hidden>
@@ -89,23 +93,31 @@
   const queue = [];
 
   const err = (m) => { $('err').textContent = m || ''; $('err').hidden = !m; };
+  // قائمة المجلات من المحرك، ويُحفظ آخر اختيار على هذا الجهاز
+  for (const [k, m] of Object.entries(E.MAGAZINES)) $('mag').add(new Option(m.name, k));
+  $('mag').value = localStorage.getItem('tajdid.mag') || '';
+  const magNote = () => { $('magNote').textContent = (E.MAGAZINES[$('mag').value] || {}).prompt || ''; };
+  $('mag').onchange = () => { localStorage.setItem('tajdid.mag', $('mag').value); magNote(); err(''); };
+  magNote();
   const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
   const outName = (name) => name.replace(/\.docx$/i, '') + ' - مدقّق.docx';
 
   // ---------------- تعليمات النموذج: التعليمات + الدليل + القرارات + الأعلام والكلمات المعتمدة
-  function systemText() {
+  function systemText(mag) {
+    const M = E.MAGAZINES[mag] || {};
+    const magText = M.name ? '\n\n# المجلة\nهذا النص لـ«' + M.name + '». ' + (M.prompt || '') : '';
     const rules = G.rules.map((r) => '### القاعدة ' + r.no + ': ' + r.title + '\n' + r.text.join('\n') + (r.tool ? '\n(ما يفعله المحرك: ' + r.tool + ')' : '')).join('\n\n');
     const dec = G.decisions.map((d) => '- ' + d.title + ': ' + d.text).join('\n');
     const names = (D.names || []).map((n) => n.name + ((n.variants && n.variants.length) ? ' (لا: ' + n.variants.join('، ') + ')' : '')).join('؛ ');
     const words = (D.words || []).filter((w) => w.good).map((w) => w.good + (w.bad ? ' (لا: ' + [].concat(w.bad).join('، ') + ')' : '')).join('؛ ');
     return window.TajdidPrompt + '\n\n# دليل المدققين في مركز تجديد\n\n' + rules + '\n\n# قرارات رئيس المدققين\n' + dec +
-      '\n\n# الأعلام المعتمدة\n' + names + '\n\n# الكلمات المعتمدة\n' + words;
+      '\n\n# الأعلام المعتمدة\n' + names + '\n\n# الكلمات المعتمدة\n' + words + magText;
   }
 
   // ---------------- فحص تصحيحات النموذج (كما في صفحة التجربة)
   function ranges(st, p) {
     const t = p.text, verse = [], quote = [];
-    const r = E.findGroups(t, { opts: { translated: false }, where: p.where, inNotes: p.inNotes, lexicon: st.lexicon });
+    const r = E.findGroups(t, { opts: { translated: false, magazine: st.mag }, where: p.where, inNotes: p.inNotes, lexicon: st.lexicon });
     (r.quran || []).forEach(([a, b]) => verse.push([a, b]));
     let m; const reV = /﴿[^﴾]*﴾|\{[^}]*\}|\}[^{]*\{/g;
     while ((m = reV.exec(t))) verse.push([m.index, m.index + m[0].length - 1]);
@@ -184,6 +196,7 @@
     return r.warnings.flatMap((w) => w.at || []);
   };
   const KIND = { open: 'فُتحت ولم تُغلق', close: 'أُغلقت ولم تُفتح', lone: 'بلا مقابل' };
+  const convHint = (p) => (p.conv && p.conv.length ? ' أقواس من المحرك: ' + p.conv.map((t) => '«' + t + '»').join('، ') : '');
   function loneHint(st, p) {
     if (p.lone === undefined) p.lone = loneOf(st, p, p.text);
     if (!p.lone.length) return '';
@@ -271,7 +284,7 @@
   }
 
   // ---------------- التدقيق الكامل لملف واحد
-  async function processFile(f) {
+  async function processFile({ f, mag }) {
     const ui = (stage, pct, msg) => {
       ['stEng', 'stAi', 'stOut'].forEach((id, i) => { $(id).className = i < stage ? 'done' : i === stage ? 'now' : ''; });
       $('runBar').style.width = Math.round(pct) + '%'; if (msg !== undefined) $('runMsg').textContent = msg;
@@ -281,10 +294,14 @@
     try {
       if (!/\.docx$/i.test(f.name)) throw new Error('الملف ليس ملف وورد (‎.docx).');
       const buf = await f.arrayBuffer();
-      const res = await E.loadDocx(JSZip, buf.slice(0), { translated: false }, xml);
-      const st = { lexicon: res.lexicon, paras: res.paras.map((p, i) => {
+      const res = await E.loadDocx(JSZip, buf.slice(0), { translated: false, magazine: mag }, xml);
+      const st = { mag, lexicon: res.lexicon, paras: res.paras.map((p, i) => {
         const eng = p.groups.filter((g) => !OFF.has(g.rule.id)).flatMap((g) => g.edits.map((e) => Object.assign({}, e, { rule: g.rule, note: null })));
-        return { n: i + 1, key: p.key, where: p.where, inNotes: p.inNotes, orig: p.text, eng, text: E.applyEdits(p.text, eng), ai: [] };
+        // قرار بشار (17/12/2026): ما حوّله المحرك من تنصيص إلى قوسين (القاعدة 13) يُخبَر به الذكاء الاصطناعي ليعيده تنصيصاً إن كان قولاً منقولاً
+        const conv = p.groups.filter((g) => !OFF.has(g.rule.id) && g.rule.id === 'quote-type' && g.edits.some((e) => e.repl.includes('(')))
+          .map((g) => { const lo = Math.min(...g.edits.map((e) => e.start)), hi = Math.max(...g.edits.map((e) => e.end)); return p.text.slice(lo + 1, hi - 1).trim(); })
+          .filter((t) => t && !/[\[\]]/.test(t));
+        return { n: i + 1, key: p.key, where: p.where, inNotes: p.inNotes, orig: p.text, eng, text: E.applyEdits(p.text, eng), ai: [], conv };
       }) };
       const words = st.paras.reduce((n, p) => n + (p.orig.match(/\S+/g) || []).length, 0);
       const ins = await sb.from('documents').insert({ name: f.name, status: 'processing', words, model: MODEL }).select('id').single();
@@ -292,13 +309,13 @@
       row = ins.data.id; loadDocs();
 
       // الذكاء الاصطناعي، دفعات متوازية
-      const system = systemText(), bs = batches(st), accepted = [], style = [];
+      const system = systemText(mag), bs = batches(st), accepted = [], style = [];
       let done = 0, next = 0, dropped = 0, cost = 0, stopped = '', failed = 0;
       ui(1, 5, 'يرسل النص إلى الذكاء الاصطناعي (0 من ' + bs.length + ')…');
       const worker = async () => {
         while (!stopped && next < bs.length) {
           const b = bs[next++];
-          const text = b.map((p) => '[' + p.n + (p.inNotes ? ' هامش' : '') + loneHint(st, p) + '] ' + p.text).join('\n\n');
+          const text = b.map((p) => '[' + p.n + (p.inNotes ? ' هامش' : '') + loneHint(st, p) + convHint(p) + '] ' + p.text).join('\n\n');
           try {
             const r = await callAi(system, text);
             cost += costOf(r.usage || {});
@@ -328,19 +345,19 @@
       // الملف: المحرك يُطبَّق نظيفاً، ثم تُضاف تصحيحات الذكاء الاصطناعي بتعقّب التغييرات
       ui(2, 92, 'يجهّز ملف وورد…');
       const byKey = new Map(st.paras.map((p) => [p.key, p]));
-      const clean = await E.exportDocx(JSZip, buf.slice(0), (key, text) => { const p = byKey.get(key); return p && p.orig === text ? p.eng : null; }, { translated: false, clean: true }, xml);
+      const clean = await E.exportDocx(JSZip, buf.slice(0), (key, text) => { const p = byKey.get(key); return p && p.orig === text ? p.eng : null; }, { translated: false, magazine: mag, clean: true }, xml);
       let skipped = 0;
       const out = await E.exportDocx(JSZip, clean, (key, text) => {
         const p = byKey.get(key); if (!p || !p.ai.length) return null;
         if (p.text !== text) { skipped += p.ai.length; return null; }
         return p.ai.flat().sort((a, b) => a.start - b.start || a.end - b.end);
-      }, { translated: false, clean: false }, xml);
+      }, { translated: false, magazine: mag, clean: false }, xml);
       const blob = new Blob([out], { type: DOCX });
 
       const summary = {
         paras: st.paras.length, words, seconds: Math.round((Date.now() - t0) / 1000),
         engine: engineSummary(st.paras), engineTotal: st.paras.reduce((n, p) => n + p.eng.length, 0),
-        ai: accepted, style, loneLeft, dropped, skipped, batches: bs.length, failedBatches: failed, stopped,
+        magazine: (E.MAGAZINES[mag] || {}).name || null, ai: accepted, style, loneLeft, dropped, skipped, batches: bs.length, failedBatches: failed, stopped,
       };
       const path = me.id + '/' + row + '.docx';
       const up = await sb.storage.from('outputs').upload(path, blob, { contentType: DOCX, upsert: true });
@@ -364,7 +381,11 @@
     while (queue.length) { $('runQueue').textContent = queue.length > 1 ? 'وبعده ' + (queue.length - 1) + ' ملف' : ''; await processFile(queue.shift()); }
     window.onbeforeunload = null; busy = false;
   }
-  function addFiles(list) { for (const f of list) queue.push(f); runQueue(); }
+  function addFiles(list) {
+    const mag = $('mag').value;
+    if (!mag) { err('اختر المجلة أولاً، ثم ارفع الملف.'); $('mag').focus(); return; }
+    err(''); for (const f of list) queue.push({ f, mag }); runQueue();
+  }
   $('file').onchange = () => { addFiles([...$('file').files]); $('file').value = ''; };
   $('drop').addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); });
   $('drop').addEventListener('dragleave', () => $('drop').classList.remove('over'));
@@ -375,7 +396,7 @@
     const s = d.summary || {}; shown = { d, blob };
     $('sumTitle').textContent = 'ملخص: ' + d.name.replace(/\.docx$/i, '');
     const stat = (v, l) => `<div><b>${esc(v)}</b>${esc(l)}</div>`;
-    $('sumStats').innerHTML = stat(s.paras ?? '—', 'فقرة') + stat(s.words ?? '—', 'كلمة') + stat(s.engineTotal ?? 0, 'تصحيح للمحرك') +
+    $('sumStats').innerHTML = (s.magazine ? stat(s.magazine, 'المجلة') : '') + stat(s.paras ?? '—', 'فقرة') + stat(s.words ?? '—', 'كلمة') + stat(s.engineTotal ?? 0, 'تصحيح للمحرك') +
       stat((s.ai || []).length, 'تصحيح للذكاء الاصطناعي') + stat((s.style || []).length, 'اقتراح أسلوبي') + (s.loneLeft ? stat(s.loneLeft, 'علامة غير مغلقة (تعليق في الملف)') : '') +
       stat(s.seconds != null ? (s.seconds >= 60 ? Math.floor(s.seconds / 60) + ' د ' + (s.seconds % 60) + ' ث' : s.seconds + ' ث') : '—', 'الوقت') +
       (me.role === 'admin' && d.cost != null ? stat('$' + Number(d.cost).toFixed(2), 'الكلفة') : '');
