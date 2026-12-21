@@ -961,12 +961,26 @@
   const MAGAZINES = {
     akhlaq: { name: 'أخلاق', digits: 'western', prompt: 'الأرقام فيها كلها إنجليزية (1، 2، 3) ويحوّلها المحرك، وكلمة «الألوهية» تبقى كما كتبها المؤلف، والصلوات تُترك كما كتبها.' },
     semiramis: { name: 'سميراميس', digits: 'western', prompt: 'الأرقام فيها كلها إنجليزية (1، 2، 3) ويحوّلها المحرك، وكلمة «الألوهية» تبقى كما كتبها المؤلف، والصلوات تُترك كما كتبها.' },
-    quraniyyat: { name: 'قرآنيات', prompt: 'الأرقام والصلوات تُترك فيها كما كتبها المؤلف.' },
+    // قرار بشار مع المجلة (21/12/2026): الأرقام في قرآنيات هندية (١، ٢، ٣) موحّدة في الملف كله، والصلوات كما كتبها المؤلف
+    quraniyyat: { name: 'قرآنيات', digits: 'indic', prompt: 'الأرقام فيها كلها هندية (١، ٢، ٣) ويحوّلها المحرك، إلا داخل نص أجنبي (مرجع إنجليزي) فتبقى إنجليزية. والصلوات تُترك كما كتبها المؤلف.' },
     other: { name: 'مجلة أخرى أو كتاب', prompt: '' },
   };
-  const DIGIT_RULE = { id: 'digits', no: 0, label: 'المجلة', name: 'الأرقام الإنجليزية', cat: 'mech',
-    why: 'قرار الإدارة: تُكتب الأرقام كلها بالأرقام الإنجليزية (1، 2، 3) في مجلتي أخلاق وسميراميس.' };
+  const DIGIT_RULES = {
+    western: { id: 'digits', no: 0, label: 'المجلة', name: 'الأرقام الإنجليزية', cat: 'mech',
+      why: 'قرار الإدارة: تُكتب الأرقام كلها بالأرقام الإنجليزية (1، 2، 3) في مجلتي أخلاق وسميراميس.' },
+    indic: { id: 'digits', no: 0, label: 'المجلة', name: 'الأرقام الهندية', cat: 'mech',
+      why: 'قرار المجلة: تُكتب الأرقام كلها بالأرقام الهندية (١، ٢، ٣) في مجلة قرآنيات، إلا داخل النص الأجنبي.' },
+  };
   const toWestern = t => t.replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0));
+  const toIndic = t => t.replace(/[0-9]/g, d => String.fromCharCode(0x0660 + +d)).replace(/[\u06F0-\u06F9]/g, d => String.fromCharCode(d.charCodeAt(0) - 0x06F0 + 0x0660));
+  // a number inside foreign text (an English reference: «London: Routledge, 2010») stays Western: the nearest letter
+  //  before it is Latin, or there is none and the nearest one after it is Latin
+  function latinAt(text, a, b) {
+    let i = a - 1; while (i >= 0 && !/[A-Za-z\u0621-\u064A]/.test(text[i])) i--;
+    if (i >= 0) return /[A-Za-z]/.test(text[i]);
+    let j = b; while (j < text.length && !/[A-Za-z\u0621-\u064A]/.test(text[j])) j++;
+    return j < text.length && /[A-Za-z]/.test(text[j]);
+  }
 
   // Find rule groups in one paragraph's text. Each group: { rule, edits:[{start,end,repl,rule}], lo, hi, before, after }
   // قرار بشار (17/12/2026، ملاحظة المدقق على المقال الرابع): هامش يبدأ بـ(مصدر سابق/المرجع السابق) دون مؤلف ولا عنوان قبلها لا يحيل
@@ -1004,7 +1018,9 @@
     const exRanges = [];
     for (const w of EXCEPT) for (const m of text.matchAll(re('(?<![{LH}])[وف]?[بلك]?(?:ال)?' + fuzzy(w) + '(?![{LH}])'))) exRanges.push([m.index, m.index + m[0].length - 1]);
     const accepted = [], groups = [];
-    const western = (MAGAZINES[(ctx.opts || {}).magazine] || {}).digits === 'western';
+    const digitMode = (MAGAZINES[(ctx.opts || {}).magazine] || {}).digits || null;
+    const convD = (t, a, b) => digitMode === 'western' ? toWestern(t) : digitMode === 'indic' && !latinAt(text0, a, b) ? toIndic(t) : t;
+    const DIGITS_RX = digitMode === 'western' ? /[\u0660-\u0669\u06F0-\u06F9]+/g : /[0-9\u06F0-\u06F9]+/g;
     // a zero-width insertion glued to the edge of another edit inside the same word (e.g. shadda-common adding «ّ» right after
     //  the «أن» that inna already turns into «إنّ») would apply twice: «إنّّها». A letter/haraka insertion touching
     //  another edit on its word side counts as overlapping.
@@ -1034,7 +1050,7 @@
           if (busy(e.start, e.end, e.repl)) ok = false;
         }
         if (!ok) continue;
-        if (western) group.forEach(e => { e.repl = toWestern(e.repl); });
+        if (digitMode) group.forEach(e => { e.repl = convD(e.repl, e.start, e.end); });
         const ruleTag = { id: rule.id, no: rule.no, label: rule.label, name: rule.name, why: rule.why, cat: rule.cat };
         group.forEach(e => accepted.push(Object.assign(e, { rule: ruleTag })));
         push(ruleTag, group);
@@ -1047,14 +1063,16 @@
         .map(p => ({ start: p, end: p + 1, repl: '"', rule: cTag }));
       if (group.length) push(cTag, group);
     }
-    // the digits no other edit already rewrote become Western (outside verses)
-    if (western) {
-      const dTag = { id: DIGIT_RULE.id, no: DIGIT_RULE.no, label: DIGIT_RULE.label, name: DIGIT_RULE.name, why: DIGIT_RULE.why, cat: DIGIT_RULE.cat };
+    // the digits no other edit already rewrote take the magazine's form (outside verses; Indic not inside foreign text)
+    if (digitMode) {
+      const R = DIGIT_RULES[digitMode];
+      const dTag = { id: R.id, no: R.no, label: R.label, name: R.name, why: R.why, cat: R.cat };
       const group = [];
-      for (const m of text.matchAll(/[\u0660-\u0669\u06F0-\u06F9]+/g)) {
+      for (const m of text.matchAll(DIGITS_RX)) {
         const a = m.index, b = a + m[0].length;
         if (accepted.some(e => e.start < b && e.end > a) || overlaps(a, b, pr.quran)) continue;
-        group.push({ start: a, end: b, repl: toWestern(m[0]), rule: dTag });
+        const r = convD(m[0], a, b);
+        if (r !== m[0]) group.push({ start: a, end: b, repl: r, rule: dTag });
       }
       if (group.length) push(dTag, group);
     }
