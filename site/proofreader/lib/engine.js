@@ -593,25 +593,7 @@
         // قرار بشار (18/11/2026): «أيضاً» منوّنة دائماً (1,082 مرة من 1,090 في المقالات المدققة): أيضا ← أيضاً، وأيضا ← وأيضاً
         ...simple(re('(?<![{LH}])([وف]?أيضا)(?![{LH}])'), m => m[1] + '\u064B')(text)
       ] },
-    { id: 'months', auto: true, no: 21, name: 'أسماء الأشهر', word: true, translatedOff: true, why: 'يُذكر الاسم العربي الشائع متبوعاً بالاسم الغربي، مثل: تموز/ يوليو.',
-      find: text => {
-        const out = [];
-        const greg = new Map(LEVANT.map(([a, b]) => [b, a]));
-        Object.entries(GREG_ALIASES).forEach(([k, v]) => greg.set(k, greg.get(v)));
-        const lev = new Map(LEVANT);
-        const names = [...lev.keys(), ...greg.keys()].sort((a, b) => b.length - a.length).map(s => s.replace(/ /g, '\\s+'));
-        const rx = re('(?<![{LH}])(' + names.join('|') + ')(?![{LH}])', 'g');
-        let m;
-        while ((m = rx.exec(text))) {
-          const s = m.index, e = s + m[0].length, name = m[1].replace(/\s+/g, ' ');
-          const before = text.slice(Math.max(0, s - 6), s), after = text.slice(e, e + 8);
-          if (!(re('[{D}]\\s+$', '').test(before) || re('^\\s+[{D}]{3,4}', '').test(after))) continue;   // needs a date around it
-          if (/\/\s*$/.test(before) || /^\s*\//.test(after)) continue;          // already paired
-          if (lev.has(name)) out.push({ start: e, end: e, repl: '/ ' + lev.get(name) });
-          else out.push({ start: s, end: s, repl: greg.get(name) + '/ ' });
-        }
-        return out;
-      } },
+    // قاعدة «أسماء الأشهر» (21) حُذفت: قرار الإدارة (21/12/2026) أن تبقى الأشهر كما كتبها المؤلف
     { id: 'tatweel', auto: true, no: 24, name: 'الـ والباء والفاء مع الأجنبي والأقواس', why: 'تُكتب (الـ) و(بـ) و(فـ) بالمدّة للدلالة على الاتصال.',
       find: text => [
         ...simple(re('(?<![{LH}])(ال|وال|فال|بال|ب|ف|ك|ل)(?:ـ?[ \\u00A0]+|ـ(?![ \\u00A0])|(?=[A-Za-z]))(?=[A-Za-z])'), m => m[1] + 'ـ ')(text),
@@ -798,7 +780,7 @@
 
   const CAT = { punct: ['quote-curly', 'sp-latin', 'sp-before', 'sp-after', 'br-flip', 'br-inner', 'dash-list', 'dash-start', 'dot-extra', 'dash-tatweel', 'dash-pair', 'dash-num', 'dash-short', 'dash-head', 'slash', 'sp-double', 'semicolon', 'dot-out', 'aw-quote', 'fn-space', 'ellipsis', 'comma-double', 'tatweel-end'],
     spell: ['hamza-wasl', 'waw-space', 'sun-shadda', 'nisba-shadda', 'tanween', 'ma-la', 'ma-shadda', 'tatweel', 'words', 'ya-dots', 'inna', 'shadda-sure', 'shadda-common'],
-    conv: ['year-paren', 'year-mark', 'title-d', 'months', 'page', 'abbr', 'ibid', 'quote-type', 'title-ad', 'name-marks', 'names'] };
+    conv: ['year-paren', 'year-mark', 'title-d', 'page', 'abbr', 'ibid', 'quote-type', 'title-ad', 'name-marks', 'names'] };
   for (const [c, ids] of Object.entries(CAT)) ids.forEach(id => { const r = RULES.find(x => x.id === id); if (r) r.cat = c; });
 
   // ---------------------------------------------------------------- helpers
