@@ -11,6 +11,7 @@
   'use strict';
   const GUIDE = 'الدليل', CORPUS = 'تحليل المقالات', CENTER = 'قرار المركز';
   const words = [
+    { good: 'الرحمن', bad: 'الرحمان', special: true, note: 'الكلمة وحدها، ولا تُمسّ (الرحمانية).', src: CENTER, added: '2026-12-21' },
     { good: 'إفريقيا', bad: 'أفريقيا', from: 'أفريقي', to: 'إفريقي', src: GUIDE, added: '2026-11-02' },
     { good: 'رئيس، رئيسة', bad: 'رئيسي، رئيسية', special: true, src: GUIDE, added: '2026-11-02' },
     { good: 'أيديولوجيا', bad: 'إيديولوجيا', from: 'إيديولوج', to: 'أيديولوج', src: GUIDE, added: '2026-11-02' },
