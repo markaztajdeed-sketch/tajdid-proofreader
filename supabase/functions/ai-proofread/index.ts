@@ -6,7 +6,7 @@ import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const MODELS: Record<string, string> = {
-  opus: "claude-opus-5-5",
+  opus: "claude-opus-5-6",
   sonnet: "claude-sonnet-5-5",
 };
 const MAX_INPUT_CHARS = 80_000;   // حدّ أقصى لحجم الطلب (نحو مقالة طويلة كاملة)
