@@ -1352,6 +1352,13 @@
     const note = (e, n) => { if (!ctx.comments) return;
       for (const k of e.notes || [e.note]) if (k) { if (!noted.has(k)) noted.set(k, []); noted.get(k).push(n); } };
     const rPrOf = seg => seg && kids(seg.node).find(c => isW(c, 'rPr'));
+    // ملاحظة بشار (25/12/2026): الكلمة المقسومة في وورد على أكثر من مقطع (يتمسك|ون) كانت تظهر ~~يتمسك~~يتمسّكون~~ون~~، فالكلمة الجديدة
+    //  تُكتب الآن بعد آخر قطعة محذوفة من القديمة: ~~يتمسك~~~~ون~~يتمسّكون (والحذف قبل الإدراج كما يكتبه وورد)
+    const inText = new Array(text.length).fill(false);
+    for (const s of segs) if (s.kind === 'text') for (let k = s.start; k < s.start + s.text.length; k++) inText[k] = true;
+    const lastPiece = new Map();
+    const lastEnd = e => { if (!lastPiece.has(e)) { let k = e.end; while (k > e.start && !inText[k - 1]) k--; lastPiece.set(e, k); } return lastPiece.get(e); };
+    const later = new Map();
     let prevText = null;
     for (const seg of segs) {
       if (seg.kind !== 'text' || !seg.text.length) {
@@ -1379,13 +1386,18 @@
         const str = text.slice(i, j);
         if (de === null) { const r = run(withRtl(doc, rPr, str, text, i, j, true), str, 't'); if (cmAt[i]) note(cmAt[i], r); nodes.push(r); }
         else if (!ctx.opts.clean) { const m = mark('del', de.rule); m.appendChild(run(rPr, str, 'delText')); note(de, m); nodes.push(m); }
-        if (after.length) nodes.push(...insNodes(rPr, after));
+        let now = after;
+        if (after.length && !ctx.opts.clean && j < lastEnd(de)) { later.set(de, after); now = []; }
+        else if (de && later.has(de) && j >= lastEnd(de)) { now = later.get(de); later.delete(de); }
+        if (now.length) nodes.push(...insNodes(rPr, now));
         i = j;
       }
       if (mine(end)) nodes.push(...insNodes(rPr, insAt.get(end)));
       nodes.forEach(n => p.insertBefore(n, seg.node));
       p.removeChild(seg.node);
     }
+    // never expected: an insertion still waiting for the end of its deletion is not lost
+    for (const list of later.values()) { if (typeof process !== 'undefined' && process.env && process.env.TAJDID_STRICT) throw new Error('pending insertion'); insNodes(rPrOf(prevText), list).forEach(n => p.appendChild(n)); }
     const tail = text.length;
     if (insAt.has(tail) && owner.get(tail) === null) insNodes(rPrOf(prevText), insAt.get(tail)).forEach(n => p.appendChild(n));
     // one Word comment per correction, spanning its insertions and deletions
